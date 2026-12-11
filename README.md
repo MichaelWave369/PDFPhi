@@ -5,11 +5,11 @@ A free, MIT-licensed PDF workspace for the browser. No sign-in, ads, watermark, 
 1. Open a local PDF. Use **Fill & mark** to find supported form fields. Apply text-field changes before saving.
 2. For a scan or a flat form, use **Text** and tap the page. You can also place a typed signature or draw directly on the page. These are visible marks, not digital signatures.
 3. Tap **Save PDF**. The browser downloads a new `-edited.pdf`; the input stays unchanged. Find it in Downloads or Files and reopen it to confirm before sending.
-4. If the hosted app says **Offline app ready**, its app files have been cached on that browser. Open it once online before a field visit, then test it in airplane mode with a sample. Mobile browsers can clear caches; current document edits live in RAM, not in the offline cache.
+4. If the hosted app says **Offline app ready**, its app files have been cached on that browser. Open it once online before a field visit, then test it in airplane mode with a sample. Mobile browsers can clear caches; the offline cache never contains document edits. Use **Local draft** or export a PDF before closing.
 
 **Plain PDF pages:** Combine local files, reorder by buttons or desktop thumbnail drag, rotate, duplicate, delete, extract, split to ZIP (up to 20 pages), or add blanks. On forms and structured PDFs the editor disables page restructuring so document-level content is not silently dropped. Rotate imported scans without forms or other detected document-level structures. Start a blank Letter/A4/Legal/custom document or place PNG/JPEG images on a page. Overlays stay editable in the current session; the exported PDF flattens them into page content. Use Ctrl/⌘+Z and Ctrl/⌘+Shift+Z outside text-entry controls, or the Undo/Redo buttons.
 
-**Not supported / qualified:** Editing original PDF text streams, digital signatures, encryption, XFA, OCR, PDF/A, secure redaction, lossless compatibility with all PDFs, restoration of an unsaved session, and rendering at print-production accuracy. **Page PNG** downloads the current rendered page at preview resolution. The initial AcroForm lane supports text, single checkboxes, and single-choice dropdowns. Unsupported field types are not editable; some PDF font encodings cannot export new characters. Existing text can be preserved without being editable. No guarantee that third-party viewers preserve all PDF behavior.
+**Not supported / qualified:** Editing original PDF text streams, digital signatures, encryption, XFA, OCR, PDF/A, secure redaction, lossless compatibility with all PDFs, automatic restoration of an unsaved session, and rendering at print-production accuracy. **Page PNG** downloads the current rendered page at preview resolution. The initial AcroForm lane supports text, single checkboxes, and single-choice dropdowns. Unsupported field types are not editable; some PDF font encodings cannot export new characters. Existing text can be preserved without being editable. No guarantee that third-party viewers preserve all PDF behavior.
 
 ## Turn field photos into a PDF
 1. Open **Photos to PDF**. Pick Letter or A4, then tap **Choose photos** (multiple) or **Take photo** (camera when the device offers it).
@@ -20,6 +20,11 @@ Photos are processed on-device, offline once the app is cached. JPEG and PNG onl
 
 ## Share the finished PDF
 Tap **Share PDF** to prepare a copy, then **Open share menu** to pick an app or a local destination such as Files. The second tap lets browsers open the device picker after local PDF generation. Editing or replacing the document discards the prepared copy, so you cannot accidentally share an older revision. **Save PDF** still downloads a copy if file sharing is unavailable. PDFPhi itself does not upload the file; the app you choose may send it, and the browser cannot confirm delivery. This uses the [Web Share API](https://www.w3.org/TR/web-share/). Supported devices and targets vary.
+
+## Resume a field document
+Open **Local draft → Save local draft** to keep one editable checkpoint in this browser. Apply any form changes first. The draft retains the source PDF, page order, applied fields, overlays and current page. It does not retain undo history, an in-progress stroke or a prepared share copy. To get back to it, open PDFPhi and choose **Local draft → Resume draft**. **Delete draft** removes the saved copy without touching any downloaded file or the open workspace.
+
+There is no automatic saving. The draft works offline after the app shell is cached. This is browser storage, not a backup: a browser can clear or deny it, drafts do not sync, and PDFPhi does not encrypt them. Avoid saving sensitive files on shared devices. The limit is one draft, 150 source PDFs, and 32 MiB of retained PDF and image bytes. Export important work with **Save PDF**.
 
 ## Run and qualify
 ```sh

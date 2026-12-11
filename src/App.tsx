@@ -1,8 +1,10 @@
+import {deleteDraft,readDraft,readDraftSlot,saveDraft} from "./drafts";
+import type {DraftSlot} from "./drafts";
 import {useEffect,useRef,useState} from "react";
 import type {PointerEvent as PE, FormEvent, ReactNode} from "react";
 import {blank,canOrganize,changePage,commit,fieldValue,history,limits,markPage,merge,movePage,openBook,travel,uid} from "./core";
 import type {Book,Field,History,Mark,Point,Source} from "./core";
-import {inspectLocal,photosLocal,splitLocal,writeLocal} from "./operations";
+import {inspectLocal,photosLocal,splitLocal,validateDraftLocal,writeLocal} from "./operations";
 import {loadPreview} from "./view";
 import type {Doc,View} from "./view";
 
@@ -19,10 +21,10 @@ function download(blob:Blob,name:string){
 }
 function Chrome({title,children}:{title:string;children:ReactNode}){return <section className="pane" aria-label={title}><h2>{title}</h2>{children}</section>}
 
-function FieldEditor({f,v,save,draft}:{f:Field;v:string|boolean;save:(v:string|boolean)=>void;draft:(pending:boolean)=>void}){
+function FieldEditor({f,v,save,draft,locked}:{f:Field;v:string|boolean;save:(v:string|boolean)=>void;draft:(pending:boolean)=>void;locked:boolean}){
   const [local,setLocal]=useState(String(v));
   useEffect(()=>setLocal(String(v)),[v]);
-  const disabled=f.readonly||f.kind==="unsupported";
+  const disabled=locked||f.readonly||f.kind==="unsupported";
   if(f.kind==="check")return <label className="check"><input type="checkbox" checked={v===true} disabled={disabled} onChange={e=>save(e.currentTarget.checked)}/>{f.name}</label>;
   if(f.kind==="dropdown")return <label>{f.name}<select aria-label={f.name} disabled={disabled} value={String(v)} onChange={e=>save(e.currentTarget.value)}>{!v&&<option value="" disabled>Choose…</option>}{f.options?.map(o=><option key={o}>{o}</option>)}</select></label>;
   if(f.kind==="unsupported")return <p>{f.name} · preserved, not editable</p>;
@@ -85,6 +87,10 @@ export default function App(){
   const stroke=useRef<Point[]>([]), contact=useRef<number|null>(null);
   const opLock=useRef(false);
   const [pendingFields,setPendingFields]=useState<string[]>([]);
+  const [draftSlot,setDraftSlot]=useState<DraftSlot>(null);
+  const [draftReady,setDraftReady]=useState(false);
+  const [draftNote,setDraftNote]=useState("");
+  const savedDraft=useRef<Book|null>(null);
   const [prepared,setPrepared]=useState<{book:Book;file:File}|null>(null);
   const preparedFile=prepared?.book===b&&!pendingFields.length?prepared.file:null;
   const exportBlocked=busy||!!previewError||ready!==b||pendingFields.length>0;
@@ -95,15 +101,21 @@ export default function App(){
   const mark=sheet.marks.find(m=>m.id===selected);
   const allow=canOrganize(b);
   useEffect(()=>{
+    let live=true;
+    void readDraftSlot().then(slot=>{if(live){setDraftSlot(slot);setDraftReady(true);}})
+      .catch(e=>{if(live)setDraftNote(message(e));});
+    return ()=>{live=false;};
+  },[]);
+  useEffect(()=>{
     const box=stage.current!;
     const r=new ResizeObserver(entries=>setWidth(entries[0].contentRect.width));
     r.observe(box);return ()=>r.disconnect();
   },[]);
   useEffect(()=>{
-    if(!dirty)return;
+    if(!dirty||(savedDraft.current===b&&!pendingFields.length))return;
     const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true;};
     window.addEventListener("beforeunload",warn);return ()=>window.removeEventListener("beforeunload",warn);
-  },[dirty]);
+  },[dirty,b,pendingFields.length,busy]);
   useEffect(()=>{
     const abort=new AbortController();
     let live=true,task:ReturnType<typeof loadPreview>|undefined, timer:number;
@@ -161,7 +173,40 @@ export default function App(){
     };
     window.addEventListener("keydown",keys);return ()=>window.removeEventListener("keydown",keys);
   });
-  function confirmReplace(){return !dirty||window.confirm("Replace this workspace? Unexported changes will be lost.");}
+  function confirmReplace(){
+    return !dirty||(savedDraft.current===b&&!pendingFields.length)||window.confirm("Replace this workspace? Unsaved changes will be lost.");
+  }
+  async function draftAction(action:"save"|"restore"|"delete"|"check"){
+    if(opLock.current)return;
+    if(action==="save"&&(!draftReady||exportBlocked))return;
+    if((action==="restore"||action==="delete")&&(!draftReady||!draftSlot))return;
+    if(action==="restore"&&(draftSlot==="unreadable"||!confirmReplace()))return;
+    if(action==="save"&&draftSlot&&!window.confirm("Replace the saved local draft with this workspace?"))return;
+    if(action==="delete"&&!window.confirm("Delete the saved browser draft? Your open workspace and downloaded files are unchanged."))return;
+    opLock.current=true;setBusy(true);setDraftNote("");setErr("");
+    try{
+      if(action==="check"){
+        const latest=await readDraftSlot();
+        if(!latest||latest==="unreadable"||!draftSlot||draftSlot==="unreadable"||latest.id!==draftSlot.id)savedDraft.current=null;
+        setDraftSlot(latest);setDraftReady(true);setDraftNote("Local draft slot checked.");
+      }else if(action==="save"){
+        const next=await saveDraft(b,pageIndex,draftSlot);
+        savedDraft.current=b;setDraftSlot(next);setDraftNote("Draft saved on this browser.");
+      }else if(action==="restore"&&draftSlot&&draftSlot!=="unreadable"){
+        const stored=await readDraft(draftSlot);
+        const next=await validateDraftLocal(stored.book);
+        replace(next);setActive(Math.min(stored.header.active,next.pages.length-1));
+        savedDraft.current=next;setTool("browse");setDraftNote("Draft restored. You can edit and export it.");
+      }else if(action==="delete"){
+        await deleteDraft(draftSlot);savedDraft.current=null;setDraftSlot(null);
+        setDraftNote("Saved draft deleted. Your open workspace is unchanged.");
+      }
+    }catch(e){
+      setDraftNote(message(e));
+      try{const latest=await readDraftSlot();if(latest!==draftSlot)savedDraft.current=null;setDraftSlot(latest);setDraftReady(true);}
+      catch{setDraftReady(false);}
+    }finally{opLock.current=false;setBusy(false);}
+  }
   function replace(next:Book){setH(history(next));setPendingFields([]);saved.current=next;setActive(0);setSelected("");setZoom(1);}
   async function inspectFile(f:File):Promise<Source>{
     if(!f.size||f.size>limits.file)throw Error("Choose a PDF under 32 MiB.");
@@ -303,7 +348,7 @@ export default function App(){
   }
   const shown=Array.from({length:Math.min(5,b.pages.length)},(_,i)=>i+Math.max(0,Math.min(b.pages.length-5,pageIndex-2)));
   return <main>
-    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.3</p></div></div><span className="privacy"><i/> On-device editing</span></header>
+    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.4</p></div></div><span className="privacy"><i/> On-device editing</span></header>
     <section className="workbar" aria-label="Document actions">
       <button className="primary" disabled={busy} onClick={()=>file.current?.click()}>Open PDF</button>
       <button disabled={busy||!allow} onClick={()=>mergeFile.current?.click()}>Combine PDFs</button>
@@ -318,6 +363,19 @@ export default function App(){
       <div className="tinybar"><button className="primary" disabled={exportBlocked} onClick={()=>void sharePdf()}>Open share menu</button>
       <button disabled={busy} onClick={()=>{setPrepared(null);setStatus("Prepared copy discarded. Your document is unchanged.");}}>Discard share copy</button></div>
     </div>}
+    <details className="photo-tools">
+      <summary>Local draft{draftSlot?" · saved":""}</summary>
+      <p>Save one editable draft in this browser, including the PDF, applied fields and overlays. Nothing is saved here automatically.</p>
+      <p>Drafts aren’t encrypted by PDFPhi. Avoid saving sensitive documents on a shared device. Browser storage can be cleared; use Save PDF for a separate copy.</p>
+      {draftSlot==="unreadable"?<p>Saved draft is unreadable. You can delete it.</p>:draftSlot&&<p className="draft-label"><strong>{draftSlot.name}</strong> · {new Date(draftSlot.time).toLocaleString()}</p>}
+      <div className="tinybar">
+        <button disabled={!draftReady||exportBlocked} onClick={()=>void draftAction("save")}>Save local draft</button>
+        <button disabled={busy||!draftReady||!draftSlot||draftSlot==="unreadable"} onClick={()=>void draftAction("restore")}>Resume draft</button>
+        <button disabled={busy||!draftReady||!draftSlot} onClick={()=>void draftAction("delete")}>Delete draft</button>
+        <button disabled={busy} onClick={()=>void draftAction("check")}>Check drafts</button>
+      </div>
+      {draftNote&&<p role="status">{draftNote}</p>}
+    </details>
     <details className="photo-tools"><summary>Photos to PDF</summary>
       <p>One photo per page. Start from a blank workspace or append to a plain PDF, then use Save PDF. To keep an interactive form intact, save photos as a separate PDF.</p>
       <div className="tinybar"><label>Photo paper<select value={photoPaper} disabled={busy} onChange={e=>setPhotoPaper(e.currentTarget.value==="A4"?"A4":"Letter")}><option>Letter</option><option>A4</option></select></label>
@@ -376,7 +434,7 @@ export default function App(){
           {["text","signature","image"].includes(tool)&&<button disabled={ready!==b||busy} onClick={()=>{const v=viewport.current;if(v)anchor(v.convertToPdfPoint(v.width*.25,v.height*.61) as Point,tool);}}>Place without pointer</button>}
           {["ink","signature"].includes(tool)&&<small>Visual mark only, not a cryptographic signature.</small>}
         </div>}
-        {b.sources[0]?.fields.length>0&&<details open><summary>Form fields ({b.sources[0].fields.length})</summary><p>Apply text changes before saving.</p>{b.sources[0].fields.map(f=><FieldEditor key={b.sources[0].id+f.name} f={f} v={Object.hasOwn(b.values,f.name)?b.values[f.name]:f.value} save={v=>edit(book=>fieldValue(book,f.name,v),"Form field updated.")}
+        {b.sources[0]?.fields.length>0&&<details open><summary>Form fields ({b.sources[0].fields.length})</summary><p>Apply text changes before saving.</p>{b.sources[0].fields.map(f=><FieldEditor key={b.sources[0].id+f.name} f={f} locked={busy} v={Object.hasOwn(b.values,f.name)?b.values[f.name]:f.value} save={v=>edit(book=>fieldValue(book,f.name,v),"Form field updated.")}
           draft={pending=>setPendingFields(names=>pending?[...new Set([...names,f.name])]:names.filter(n=>n!==f.name))}/>)}</details>}
         {sheet.marks.length>0&&<details open><summary>Page overlays ({sheet.marks.length})</summary><label>Select overlay<select value={selected} onChange={e=>setSelected(e.currentTarget.value)}><option value="">Select…</option>{sheet.marks.map((m,i)=><option key={m.id} value={m.id}>{i+1}. {m.kind}</option>)}</select></label>
           {mark&&<div className="tinybar">{mark.kind==="text"||mark.kind==="signature"?<button onClick={()=>edit(book=>markPage(book,sheet.id,sheet.marks.map(m=>m.id===selected?{...mark,text:text.trim()||mark.text}:m)),"Overlay text updated.")}>Use editor text</button>:null}
@@ -385,6 +443,6 @@ export default function App(){
         </details>}
       </Chrome>
     </div>
-    <footer><span role="status">{status}</span>{err&&<span className="error" role="alert">{err}</span>}<small>Files stay in this browser session. Save before closing. Annotations are burned into page content; highlights are not redaction.</small></footer>
+    <footer><span role="status">{status}</span>{err&&<span className="error" role="alert">{err}</span>}<small>Edits stay in this tab unless you save a local draft or export a PDF. Annotations are burned into page content; highlights are not redaction.</small></footer>
   </main>;
 }

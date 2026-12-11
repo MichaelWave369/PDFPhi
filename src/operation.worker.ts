@@ -1,12 +1,14 @@
+import { validateDraft } from "./draft-validation";
 import { inspect, writePdf, canOrganize, limits } from "./core";
 import type { Book } from "./core";
 import { PDFDocument } from "pdf-lib";
 import { photosToPdf } from "./photos";
 import { zipSync } from "fflate";
-type Task={kind:"photos";files:File[];paper:"Letter"|"A4"}|{kind:"inspect";bytes:Uint8Array}|{kind:"write";book:Book;only?:number;preview?:boolean}|{kind:"split";book:Book};
+type Task={kind:"draft";book:unknown}|{kind:"photos";files:File[];paper:"Letter"|"A4"}|{kind:"inspect";bytes:Uint8Array}|{kind:"write";book:Book;only?:number;preview?:boolean}|{kind:"split";book:Book};
 const worker=self as unknown as {onmessage:(e:MessageEvent<Task>)=>void;postMessage:(value:unknown,transfer?:Transferable[])=>void};
 worker.onmessage=async ({data:q})=>{
   try{
+    if(q.kind==="draft"){worker.postMessage({ok:true,result:await validateDraft(q.book)});return;}
     if(q.kind==="inspect"){worker.postMessage({ok:true,result:await inspect(q.bytes)});return;}
     if(q.kind==="photos"){worker.postMessage({ok:true,result:await inspect(await photosToPdf(q.files,q.paper))});return;}
     let bytes:Uint8Array;

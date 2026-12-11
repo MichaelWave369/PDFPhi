@@ -1,4 +1,7 @@
 # Changelog
+## R0.4 · Local Draft · candidate
+Explicitly save, resume and delete one editable browser draft. No autosave, account, upload or new dependency. Export important work separately.
+
 ## R0.3 · Field Handoff · candidate
 Prepare and share the finished PDF through the device picker with a fresh tap. Edited documents require a new export, and the regular Save PDF download remains available.
 
