@@ -1,4 +1,7 @@
 # Changelog
+## R0.3 · Field Handoff · candidate
+Prepare and share the finished PDF through the device picker with a fresh tap. Edited documents require a new export, and the regular Save PDF download remains available.
+
 ## R0.2 · Field Photos · candidate
 Convert JPEG/PNG batches into correctly oriented Letter/A4 PDFs, append to plain PDFs, and open the native camera picker when supported. Offline operation and preservation of interactive form restrictions are covered by tests.
 
