@@ -1,0 +1,24 @@
+# PDFPhi · Operation First Page
+A free, MIT-licensed PDF workspace for the browser. No sign-in, ads, watermark, analytics, or document upload. Designed for filling out field documents on a phone as well as editing at a desk.
+
+## Fill out a field document
+1. Open a local PDF. Use **Fill & mark** to find supported form fields. Apply text-field changes before saving.
+2. For a scan or a flat form, use **Text** and tap the page. You can also place a typed signature or draw directly on the page. These are visible marks, not digital signatures.
+3. Tap **Save PDF**. The browser downloads a new `-edited.pdf`; the input stays unchanged. Find it in Downloads or Files and reopen it to confirm before sending.
+4. If the hosted app says **Offline app ready**, its app files have been cached on that browser. Open it once online before a field visit, then test it in airplane mode with a sample. Mobile browsers can clear caches; current document edits live in RAM, not in the offline cache.
+
+**Plain PDF pages:** Combine local files, reorder by buttons or desktop thumbnail drag, rotate, duplicate, delete, extract, split to ZIP (up to 20 pages), or add blanks. On forms and structured PDFs the editor disables page restructuring so document-level content is not silently dropped. Rotate imported scans without forms or other detected document-level structures. Start a blank Letter/A4/Legal/custom document or place PNG/JPEG images on a page. Overlays stay editable in the current session; the exported PDF flattens them into page content. Use Ctrl/⌘+Z and Ctrl/⌘+Shift+Z outside text-entry controls, or the Undo/Redo buttons.
+
+**Not supported / qualified:** Editing original PDF text streams, digital signatures, encryption, XFA, OCR, PDF/A, secure redaction, lossless compatibility with all PDFs, restoration of an unsaved session, and rendering at print-production accuracy. **Page PNG** downloads the current rendered page at preview resolution. The initial AcroForm lane supports text, single checkboxes, and single-choice dropdowns. Unsupported field types are not editable; some PDF font encodings cannot export new characters. Existing text can be preserved without being editable. No guarantee that third-party viewers preserve all PDF behavior.
+
+## Run and qualify
+```sh
+npm ci --ignore-scripts
+npm test
+npm run build
+npm run preview
+```
+Use Node 24. The production build is in `dist/`; use an HTTP server on localhost or HTTPS hosting, not a `file://` URL. For browser acceptance, install Poppler (`pdftotext`, `pdfinfo`) and the browser with `npx playwright install chromium`, then run `npm run test:browser`. Tests mount built files at `/PDFPhi/` to match Pages. For an existing compatible Chromium binary set `CHROMIUM`.
+
+## Deployment
+Enable GitHub Actions as the Pages source, then run **Publish PDFPhi to Pages** from `main` after review and approval. The workflow is manual and cannot deploy from a feature branch. Expected project URL: `https://michaelwave369.github.io/PDFPhi/`. A successful local build is not a live deployment.
