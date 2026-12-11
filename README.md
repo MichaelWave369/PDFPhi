@@ -18,6 +18,9 @@ A free, MIT-licensed PDF workspace for the browser. No sign-in, ads, watermark, 
 
 Photos are processed on-device, offline once the app is cached. JPEG and PNG only; HEIC, RAW, and direct PDF scanner adjustments (crop, perspective, OCR) are not supported. Limits: 12 photos per batch, 16 MiB each, 40 MiB total input, and 25 megapixels with an 8,192-pixel maximum input edge. Output is compressed JPEG, longest edge 2,304 pixels. It is a copy, not an archival substitute for original photos. On phones that output HEIC, select a JPEG export or use a JPEG capture setting.
 
+## Share the finished PDF
+Tap **Share PDF** to prepare a copy, then **Open share menu** to pick an app or a local destination such as Files. The second tap lets browsers open the device picker after local PDF generation. Editing or replacing the document discards the prepared copy, so you cannot accidentally share an older revision. **Save PDF** still downloads a copy if file sharing is unavailable. PDFPhi itself does not upload the file; the app you choose may send it, and the browser cannot confirm delivery. This uses the [Web Share API](https://www.w3.org/TR/web-share/). Supported devices and targets vary.
+
 ## Run and qualify
 ```sh
 npm ci --ignore-scripts

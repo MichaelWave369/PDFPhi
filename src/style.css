@@ -26,3 +26,6 @@ footer{display:grid;gap:.37rem;margin:0;padding:.75rem clamp(.75rem,2.5vw,2rem);
 .photo-tools summary{font-weight:700;min-height:2.25rem;align-content:center;cursor:pointer;}
 .photo-tools p{margin:.35rem 0 .55rem;}
 .photo-tools .tinybar{align-items:end;flex-wrap:wrap;}
+
+.share-ready{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.4rem .8rem;padding:.65rem .9rem;border-bottom:1px solid #b8c7bf;background:#f5f8ec;}
+.share-ready span{min-width:0;overflow-wrap:anywhere;}

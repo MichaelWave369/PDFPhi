@@ -26,7 +26,7 @@ function FieldEditor({f,v,save,draft}:{f:Field;v:string|boolean;save:(v:string|b
   if(f.kind==="check")return <label className="check"><input type="checkbox" checked={v===true} disabled={disabled} onChange={e=>save(e.currentTarget.checked)}/>{f.name}</label>;
   if(f.kind==="dropdown")return <label>{f.name}<select aria-label={f.name} disabled={disabled} value={String(v)} onChange={e=>save(e.currentTarget.value)}>{!v&&<option value="" disabled>Choose…</option>}{f.options?.map(o=><option key={o}>{o}</option>)}</select></label>;
   if(f.kind==="unsupported")return <p>{f.name} · preserved, not editable</p>;
-  return <form onSubmit={e=>{e.preventDefault();if(local!==v){save(local);draft(false)}}} className="field"><label>{f.name}<textarea rows={2} value={local} maxLength={f.max??1000} disabled={disabled} onChange={e=>{setLocal(e.currentTarget.value);draft(e.currentTarget.value!==v);}} /></label><button disabled={disabled||local===v}>Apply</button></form>;
+  return <form onSubmit={e=>{e.preventDefault();if(local!==v){save(local);draft(false)}}} className="field"><label>{f.name}<textarea aria-label={f.name} rows={2} value={local} maxLength={f.max??1000} disabled={disabled} onChange={e=>{setLocal(e.currentTarget.value);draft(e.currentTarget.value!==v);}} /></label><button disabled={disabled||local===v}>Apply</button></form>;
 }
 
 function Thumb({doc,index}:{doc:Doc|null;index:number}){
@@ -85,6 +85,10 @@ export default function App(){
   const stroke=useRef<Point[]>([]), contact=useRef<number|null>(null);
   const opLock=useRef(false);
   const [pendingFields,setPendingFields]=useState<string[]>([]);
+  const [prepared,setPrepared]=useState<{book:Book;file:File}|null>(null);
+  const preparedFile=prepared?.book===b&&!pendingFields.length?prepared.file:null;
+  const exportBlocked=busy||!!previewError||ready!==b||pendingFields.length>0;
+  useEffect(()=>setPrepared(null),[b,pendingFields.length]);
   const saved=useRef<Book>(b),dirty=saved.current!==b||pendingFields.length>0;
   const file=useRef<HTMLInputElement>(null),mergeFile=useRef<HTMLInputElement>(null),imageFile=useRef<HTMLInputElement>(null);
   const photos=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
@@ -255,6 +259,41 @@ export default function App(){
     }catch(e){setErr(message(e));}
     finally{opLock.current=false;setBusy(false);}
   }
+  async function sharePdf(){
+    if(opLock.current||exportBlocked)return;
+    setErr("");
+    if(typeof navigator.share!=="function"||typeof navigator.canShare!=="function"){
+      setStatus("This browser cannot share PDF files directly. Use Save PDF instead.");return;
+    }
+    opLock.current=true;setBusy(true);
+    try{
+      if(!preparedFile){
+        const data=await writeLocal(b);
+        const file=new File([new Uint8Array(data)],safeStem(b.name)+"-edited.pdf",{type:"application/pdf"});
+        if(!navigator.canShare({files:[file]})){
+          setStatus("This browser cannot share this PDF directly. Use Save PDF instead.");return;
+        }
+        setPrepared({book:b,file});
+        setStatus("PDF ready. Tap Open share menu and choose where it goes.");
+        return;
+      }
+      const payload={files:[preparedFile]};
+      if(!navigator.canShare(payload)){
+        setPrepared(null);
+        setStatus("This browser cannot share this PDF directly. Use Save PDF instead.");return;
+      }
+      // Call before any await in this branch: the picker needs this tap's user activation.
+      await navigator.share(payload);
+      setPrepared(null);
+      setStatus("PDF handed to your device. Check the chosen app to confirm it was sent or saved.");
+    }catch(e){
+      if(e instanceof DOMException&&e.name==="AbortError"){
+        setStatus("Sharing canceled or no apps available. Nothing was saved by PDFPhi.");
+      }else if(preparedFile){
+        setErr("The share menu could not complete. Try again or use Save PDF.");
+      }else setErr(message(e));
+    }finally{opLock.current=false;setBusy(false);}
+  }
   function exportImage(){
     if(opLock.current||!canvas.current||ready!==b||previewError)return;
     canvas.current.toBlob(blob=>{
@@ -264,15 +303,20 @@ export default function App(){
   }
   const shown=Array.from({length:Math.min(5,b.pages.length)},(_,i)=>i+Math.max(0,Math.min(b.pages.length-5,pageIndex-2)));
   return <main>
-    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.2</p></div></div><span className="privacy"><i/> On-device editing</span></header>
+    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.3</p></div></div><span className="privacy"><i/> On-device editing</span></header>
     <section className="workbar" aria-label="Document actions">
       <button className="primary" disabled={busy} onClick={()=>file.current?.click()}>Open PDF</button>
       <button disabled={busy||!allow} onClick={()=>mergeFile.current?.click()}>Combine PDFs</button>
       <button disabled={busy||!h.past.length||pendingFields.length>0} onClick={()=>undo("undo")}>Undo</button><button disabled={busy||!h.future.length||pendingFields.length>0} onClick={()=>undo("redo")}>Redo</button>
-      <button className="download" disabled={busy||!!previewError||ready!==b||pendingFields.length>0} onClick={()=>void exportFile()}>Save PDF</button>
+      <button disabled={exportBlocked} onClick={()=>void sharePdf()}>{preparedFile?"Open share menu":"Share PDF"}</button>
+      <button className="download" disabled={exportBlocked} onClick={()=>void exportFile()}>Save PDF</button>
       <input hidden type="file" accept=".pdf,application/pdf" multiple ref={file} onChange={e=>{void importFiles(Array.from(e.currentTarget.files??[]),false);e.currentTarget.value="";}}/>
       <input hidden type="file" accept=".pdf,application/pdf" multiple ref={mergeFile} onChange={e=>{void importFiles(Array.from(e.currentTarget.files??[]),true);e.currentTarget.value="";}}/>
     </section>
+    {preparedFile&&<div className="share-ready" aria-label="Prepared PDF">
+      <span><strong>{preparedFile.name}</strong> · Ready for your device’s share menu.</span>
+      <button disabled={busy} onClick={()=>{setPrepared(null);setStatus("Prepared copy discarded. Your document is unchanged.");}}>Discard share copy</button>
+    </div>}
     <details className="photo-tools"><summary>Photos to PDF</summary>
       <p>One photo per page. Start from a blank workspace or append to a plain PDF, then use Save PDF. To keep an interactive form intact, save photos as a separate PDF.</p>
       <div className="tinybar"><label>Photo paper<select value={photoPaper} disabled={busy} onChange={e=>setPhotoPaper(e.currentTarget.value==="A4"?"A4":"Letter")}><option>Letter</option><option>A4</option></select></label>
