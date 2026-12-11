@@ -67,3 +67,21 @@ test('cancel, discard and unsupported sharing leave the regular download availab
   const output=await dl;const path=info.outputPath('fallback.pdf');await output.saveAs(path);
   expect((await PDFDocument.load(await readFile(path))).getPageCount()).toBe(1);
 });
+
+test('desktop share confirmation stays under the pointer when document scroll changes',async({page},info)=>{
+  test.skip(info.project.name!=='desktop','On phones the confirmation is an inline control.');
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'canShare',{value:()=>true});
+    Object.defineProperty(navigator,'share',{value:()=>navigator.userActivation.isActive?Promise.resolve():Promise.reject(Error('No fresh activation'))});
+  });
+  await page.goto('/PDFPhi/');
+  await page.getByRole('button',{name:'Share PDF',exact:true}).click();
+  const button=page.getByRole('button',{name:'Open share menu',exact:true});
+  await expect(button).toBeEnabled();
+  const box=(await button.boundingBox())!;
+  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+  await expect.poll(()=>page.evaluate(()=>scrollY)).toBeGreaterThan(0);
+  expect(await button.boundingBox()).toEqual(box);
+  await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+  await expect(page.getByText(/PDF handed to your device/)).toBeVisible();
+});

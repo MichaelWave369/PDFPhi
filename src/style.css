@@ -31,3 +31,9 @@ footer{display:grid;gap:.37rem;margin:0;padding:.75rem clamp(.75rem,2.5vw,2rem);
 .share-ready span{min-width:0;overflow-wrap:anywhere;}
 
 .draft-label {overflow-wrap:anywhere}
+
+/* Keep the second share tap detached from document scroll and preview reflow. */
+@media(min-width:881px){
+  .share-ready{position:fixed;inset:auto 1rem 1rem auto;width:min(35rem,calc(100% - 2rem));z-index:4;border:1px solid var(--rule);border-radius:.75rem;box-shadow:0 4px 20px #17282230}
+  main:has(.share-ready) footer{padding-bottom:8rem}
+}

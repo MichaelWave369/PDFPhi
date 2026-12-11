@@ -1,4 +1,7 @@
 # Changelog
+## R0.4.1 · Preview and Share reliability · candidate
+Keep PDF previews bound to the active edit and page, retire old canvas jobs before rendering again, and keep the desktop share confirmation in place while the document scrolls. Draft storage, privacy controls and the regular PDF download remain unchanged.
+
 ## R0.4 · Local Draft · candidate
 Explicitly save, resume and delete one editable browser draft. No autosave, account, upload or new dependency. Export important work separately.
 
