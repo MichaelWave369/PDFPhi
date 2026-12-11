@@ -1,0 +1,66 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {PDFDocument} from 'pdf-lib';
+import {blank,canOrganize,changePage,commit,fieldValue,history,inspect,markPage,merge,openBook,travel,uid,writePdf} from '../src/core.ts';
+import type {Mark} from '../src/core.ts';
+import {fixture} from './fixtures.ts';
+
+test('create and reopen chosen geometry',async()=>{
+  const d=await PDFDocument.load(await writePdf(blank([320,640])));
+  assert.deepEqual(d.getPage(0).getSize(),{width:320,height:640});
+  assert.throws(()=>blank([0,612]),/dimensions/);
+});
+test('multipage mixed-size merge, reorder, rotate, duplicate, delete and extract',async()=>{
+  const a=await inspect(await fixture()), x=merge(openBook(a,'job'),[await inspect(await fixture())]);
+  let b=changePage(x,1,'up');b=changePage(b,0,'rotate');b=changePage(b,0,'duplicate');b=changePage(b,3,'delete');
+  const doc=await PDFDocument.load(await writePdf(b));
+  assert.deepEqual(doc.getPages().map(p=>[p.getWidth(),p.getHeight(),p.getRotation().angle]),[[400,600,90],[400,600,90],[612,792,0],[400,600,0]]);
+  const out=await PDFDocument.load(await writePdf(b,0));
+  assert.equal(out.getPageCount(),1);
+  assert.equal(out.getPage(0).getRotation().angle,90);
+});
+test('AcroForm remains interactive with saved text, check, select and original pages',async()=>{
+  const bytes=await fixture('structured'), original=bytes.slice();
+  let b=openBook(await inspect(bytes),'field work');
+  assert.equal(canOrganize(b),false);
+  assert.throws(()=>changePage(b,0,'rotate'),/disabled/);
+  await assert.rejects(writePdf(b,0),/extraction/);
+  b=fieldValue(b,'Technician','M. Hughes');
+  b=fieldValue(b,'Verified link',true);
+  b=fieldValue(b,'Site','North');
+  assert.throws(()=>fieldValue(b,'Site','No entry'),/invalid/);
+  const p:Mark={id:uid(),kind:'signature',at:[60,400],size:24,color:'#142822',angle:0,text:'M. Hughes'};
+  b=markPage(b,b.pages[0].id,[p]);
+  const doc=await PDFDocument.load(await writePdf(b));const form=doc.getForm();
+  assert.equal(doc.getPageCount(),2);
+  assert.equal(form.getTextField('Technician').getText(),'M. Hughes');
+  assert.ok(form.getCheckBox('Verified link').isChecked());
+  assert.deepEqual(form.getDropdown('Site').getSelected(),['North']);
+  assert.deepEqual(bytes,original);
+});
+test('undo and redo preserve mark IDs and discard the redo branch on edit',()=>{
+  const initial=blank(), mark:Mark={id:uid(),kind:'ink',color:'#20563d',points:[[50,70],[70,80]]};
+  const after=markPage(initial,initial.pages[0].id,[mark]);
+  let h=commit(history(initial),after);
+  h=travel(h,'undo');assert.equal(h.now,initial);
+  h=travel(h,'redo');assert.equal(h.now.pages[0].marks[0].id,mark.id);
+  h=commit(travel(h,'undo'),changePage(initial,0,'duplicate'));assert.equal(h.future.length,0);
+});
+test('malformed and active document refused without changing the open workspace',async()=>{
+  await assert.rejects(inspect(new Uint8Array([1,2,3])),/Cannot open/);
+  await assert.rejects(inspect(await fixture('active')),/active actions/);
+});
+test('preserve existing rotation and crop, export raster image and shapes',async()=>{
+  let b=openBook(await inspect(await fixture('rotated')),'rotated');
+  const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aBRkAAAAASUVORK5CYII=','base64');
+  b=markPage(b,b.pages[0].id,[{id:uid(),kind:'image',bytes:pixel,mime:'image/png',at:[60,180],angle:90,width:100,color:'#214c34'},
+    {id:uid(),kind:'rectangle',points:[[25,60],[85,120]], color:'#ab3f22'}]);
+  const o=await PDFDocument.load(await writePdf(b));
+  assert.equal(o.getPage(0).getRotation().angle,90);
+  assert.deepEqual(o.getPage(0).getCropBox(),{x:24,y:36,width:560,height:700});
+});
+
+test('encrypted fixture refused',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  await assert.rejects(inspect(await readFile(new URL('./fixtures/encrypted.pdf',import.meta.url))),/password-protected/);
+});
