@@ -114,3 +114,20 @@ test('a failed storage transaction keeps the previous checkpoint intact',async({
   page.once('dialog',d=>d.accept());await resume(page).click();
   await expect(text(page)).toHaveValue('Previous checkpoint');
 });
+
+test('successive form revisions never paint from an obsolete PDF or block local save',async({page},info)=>{
+  await page.goto('/PDFPhi/');await open(page);await section(page);
+  const exportButton=page.getByRole('button',{name:'Save PDF',exact:true});
+  const renderAlert=page.getByRole('region',{name:'Document preview'}).getByRole('alert');
+  for(let n=0;n<9;n++){
+    await text(page).fill('Recovered edit '+n);await apply(page).click();
+    await page.getByRole('button',{name:n%2?'Zoom out':'Zoom in'}).click();
+    await expect(exportButton).toBeEnabled();
+    await expect(renderAlert).toHaveCount(0);
+  }
+  await save(page).click();
+  await expect(page.getByText('Draft saved on this browser.')).toBeVisible();
+  const dl=page.waitForEvent('download');await exportButton.click();
+  const path=info.outputPath('latest.pdf');await (await dl).saveAs(path);
+  expect((await PDFDocument.load(await readFile(path))).getForm().getTextField('Technician').getText()).toBe('Recovered edit 8');
+});

@@ -1,6 +1,6 @@
 import {deleteDraft,readDraft,readDraftSlot,saveDraft} from "./drafts";
 import type {DraftSlot} from "./drafts";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import type {PointerEvent as PE, FormEvent, ReactNode} from "react";
 import {blank,canOrganize,changePage,commit,fieldValue,history,limits,markPage,merge,movePage,openBook,travel,uid} from "./core";
 import type {Book,Field,History,Mark,Point,Source} from "./core";
@@ -79,10 +79,15 @@ export default function App(){
   const [text,setText]=useState(""),[image,setImage]=useState<ImageFile|null>(null),[selected,setSelected]=useState("");
   const [photoPaper,setPhotoPaper]=useState<"Letter"|"A4">("Letter");
   const [paper,setPaper]=useState("Letter"),[customW,setCustomW]=useState(612),[customH,setCustomH]=useState(792);
-  const [doc,setDoc]=useState<Doc|null>(null),[drawing,setDrawing]=useState<Point[]>([]);
+  const [loaded,setLoaded]=useState<{book:Book;doc:Doc}|null>(null),[drawing,setDrawing]=useState<Point[]>([]);
+  // A proxy from an earlier book cannot paint or authorize the current view.
+  const doc=loaded?.book===b?loaded.doc:null;
+  const paint=useMemo(()=>({book:b,pageIndex,width,zoom,fit}),[b,pageIndex,width,zoom,fit]);
   const [status,setStatus]=useState("Open a PDF or start on this blank page."),[err,setErr]=useState(""),[previewError,setPreviewError]=useState("");
-  const [busy,setBusy]=useState(false),[rendering,setRendering]=useState(true),[ready,setReady]=useState<Book|null>(null);
+  const [busy,setBusy]=useState(false),[rendering,setRendering]=useState(true),[painted,setPainted]=useState<typeof paint|null>(null);
+  const ready=painted===paint?b:null;
   const canvas=useRef<HTMLCanvasElement>(null),stage=useRef<HTMLDivElement>(null),viewport=useRef<View|null>(null);
+  const renderTail=useRef<Promise<void>>(Promise.resolve());
   const dragPage=useRef<number|null>(null);
   const stroke=useRef<Point[]>([]), contact=useRef<number|null>(null);
   const opLock=useRef(false);
@@ -118,27 +123,34 @@ export default function App(){
   },[dirty,b,pendingFields.length,busy]);
   useEffect(()=>{
     const abort=new AbortController();
-    let live=true,task:ReturnType<typeof loadPreview>|undefined, timer:number;
-    setDoc(null);setReady(null);setPreviewError("");setRendering(true);viewport.current=null;
+    let live=true,expired=false,task:ReturnType<typeof loadPreview>|undefined, timer:number;
+    setLoaded(null);setPainted(null);setPreviewError("");setRendering(true);viewport.current=null;
     const source=b.sources.length===1?b.sources[0]:undefined;
     const untouched=source&&b.pages.length===source.pages&&Object.keys(b.values).length===0
       &&b.pages.every((p,i)=>p.source===source.id&&p.index===i&&!p.turn&&!p.marks.length);
     void (untouched?Promise.resolve(source.bytes):writeLocal(b,undefined,true,abort.signal)).then(async data=>{
       if(!live)return;
       task=loadPreview(data);
-      timer=window.setTimeout(()=>{if(live){setPreviewError("Preview timed out.");setRendering(false);void task?.destroy().catch(()=>{});}},18000);
+      timer=window.setTimeout(()=>{if(live){expired=true;setPreviewError("Preview timed out.");setRendering(false);void task?.destroy().catch(()=>{});}},18000);
       const proxy=await task.promise;
-      if(live){window.clearTimeout(timer);setDoc(proxy);}
-    }).catch(e=>{if(live){window.clearTimeout(timer);setPreviewError(message(e));setRendering(false);}});
+      if(live&&!expired){window.clearTimeout(timer);setLoaded({book:b,doc:proxy});}
+    }).catch(e=>{if(live&&!expired){window.clearTimeout(timer);setPreviewError(message(e));setRendering(false);}});
     return ()=>{live=false;abort.abort();window.clearTimeout(timer);void task?.destroy().catch(()=>{});};
   },[b]);
   useEffect(()=>{
     if(!doc)return;
     let alive=true,cancel:()=>void=()=>{};
-    let timeout:number|undefined;
-    setRendering(true);setReady(null);viewport.current=null;
-    void doc.getPage(pageIndex+1).then(async p=>{
-      if(!alive||!canvas.current)return;
+    let timeout:number|undefined, stopWait:()=>void=()=>{};
+    const stop=new Promise<null>(resolve=>{stopWait=()=>resolve(null);});
+    setRendering(true);setPainted(null);setPreviewError("");viewport.current=null;
+    // PDF.js must release the previous render before this canvas can be reused.
+    renderTail.current=renderTail.current.then(async ()=>{
+      if(!alive)return;
+      timeout=window.setTimeout(()=>{
+        if(alive){setPreviewError("Rendering exceeded the device time guard.");setRendering(false);stopWait();cancel();}
+      },15000);
+      const p=await Promise.race([doc.getPage(pageIndex+1),stop]);
+      if(!p||!alive||!canvas.current)return;
       const original=p.getViewport({scale:1});
       const base=fit==="page"?Math.min(width/original.width,Math.max(240,innerHeight*.70)/original.height):Math.min(1050,width)/original.width;
       const v=p.getViewport({scale:Math.min(2.75,base*zoom)});
@@ -146,13 +158,12 @@ export default function App(){
       const el=canvas.current;el.style.width=v.width+"px";el.style.height=v.height+"px";
       el.width=Math.ceil(v.width*ratio);el.height=Math.ceil(v.height*ratio);
       const task=p.render({canvas:el,viewport:v,transform:[ratio,0,0,ratio,0,0]});cancel=()=>task.cancel();
-      timeout=window.setTimeout(()=>{if(alive){setPreviewError("Rendering exceeded the device time guard.");cancel();}},15000);
       await task.promise;
-      if(alive){viewport.current=v;setReady(b);setRendering(false);}
+      if(alive){viewport.current=v;setPainted(paint);setRendering(false);}
     }).catch(()=>{if(alive){setPreviewError(x=>x||"This page could not be rendered safely.");setRendering(false);}})
       .finally(()=>window.clearTimeout(timeout));
-    return ()=>{alive=false;window.clearTimeout(timeout);cancel();};
-  },[doc,pageIndex,width,zoom,fit,b]);
+    return ()=>{alive=false;window.clearTimeout(timeout);stopWait();cancel();};
+  },[doc,paint]);
   useEffect(()=>{setSelected("");stroke.current=[];contact.current=null;setDrawing([])},[sheet.id,tool]);
 
   function edit(action:(current:Book)=>Book,label:string){
@@ -304,39 +315,42 @@ export default function App(){
     }catch(e){setErr(message(e));}
     finally{opLock.current=false;setBusy(false);}
   }
-  async function sharePdf(){
-    if(opLock.current||exportBlocked)return;
+  async function prepareShare(){
+    if(opLock.current||exportBlocked||preparedFile)return;
     setErr("");
     if(typeof navigator.share!=="function"||typeof navigator.canShare!=="function"){
       setStatus("This browser cannot share PDF files directly. Use Save PDF instead.");return;
     }
     opLock.current=true;setBusy(true);
     try{
-      if(!preparedFile){
-        const data=await writeLocal(b);
-        const file=new File([new Uint8Array(data)],safeStem(b.name)+"-edited.pdf",{type:"application/pdf"});
-        if(!navigator.canShare({files:[file]})){
-          setStatus("This browser cannot share this PDF directly. Use Save PDF instead.");return;
-        }
-        setPrepared({book:b,file});
-        setStatus("PDF ready. Tap Open share menu and choose where it goes.");
-        return;
+      const data=await writeLocal(b);
+      const file=new File([new Uint8Array(data)],safeStem(b.name)+"-edited.pdf",{type:"application/pdf"});
+      if(!navigator.canShare({files:[file]})){
+        setStatus("This browser cannot share this PDF directly. Use Save PDF instead.");return;
       }
+      setPrepared({book:b,file});
+      setStatus("PDF ready. Tap Open share menu and choose where it goes.");
+    }catch(e){setErr(message(e));}
+    finally{opLock.current=false;setBusy(false);}
+  }
+  async function openShare(){
+    if(opLock.current||exportBlocked||!preparedFile)return;
+    setErr("");
+    opLock.current=true;setBusy(true);
+    try{
       const payload={files:[preparedFile]};
-      if(!navigator.canShare(payload)){
+      if(typeof navigator.share!=="function"||typeof navigator.canShare!=="function"||!navigator.canShare(payload)){
         setPrepared(null);
         setStatus("This browser cannot share this PDF directly. Use Save PDF instead.");return;
       }
-      // Call before any await in this branch: the picker needs this tap's user activation.
+      // Called synchronously by the dedicated second click before any await.
       await navigator.share(payload);
       setPrepared(null);
       setStatus("PDF handed to your device. Check the chosen app to confirm it was sent or saved.");
     }catch(e){
       if(e instanceof DOMException&&e.name==="AbortError"){
         setStatus("Sharing canceled or no apps available. Nothing was saved by PDFPhi.");
-      }else if(preparedFile){
-        setErr("The share menu could not complete. Try again or use Save PDF.");
-      }else setErr(message(e));
+      }else setErr("The share menu could not complete. Try again or use Save PDF.");
     }finally{opLock.current=false;setBusy(false);}
   }
   function exportImage(){
@@ -348,19 +362,19 @@ export default function App(){
   }
   const shown=Array.from({length:Math.min(5,b.pages.length)},(_,i)=>i+Math.max(0,Math.min(b.pages.length-5,pageIndex-2)));
   return <main>
-    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.4</p></div></div><span className="privacy"><i/> On-device editing</span></header>
+    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.4.1</p></div></div><span className="privacy"><i/> On-device editing</span></header>
     <section className="workbar" aria-label="Document actions">
       <button className="primary" disabled={busy} onClick={()=>file.current?.click()}>Open PDF</button>
       <button disabled={busy||!allow} onClick={()=>mergeFile.current?.click()}>Combine PDFs</button>
       <button disabled={busy||!h.past.length||pendingFields.length>0} onClick={()=>undo("undo")}>Undo</button><button disabled={busy||!h.future.length||pendingFields.length>0} onClick={()=>undo("redo")}>Redo</button>
-      <button disabled={exportBlocked||!!preparedFile} onClick={()=>void sharePdf()}>Share PDF</button>
+      <button disabled={exportBlocked||!!preparedFile} onClick={()=>void prepareShare()}>Share PDF</button>
       <button className="download" disabled={exportBlocked} onClick={()=>void exportFile()}>Save PDF</button>
       <input hidden type="file" accept=".pdf,application/pdf" multiple ref={file} onChange={e=>{void importFiles(Array.from(e.currentTarget.files??[]),false);e.currentTarget.value="";}}/>
       <input hidden type="file" accept=".pdf,application/pdf" multiple ref={mergeFile} onChange={e=>{void importFiles(Array.from(e.currentTarget.files??[]),true);e.currentTarget.value="";}}/>
     </section>
     {preparedFile&&<div className="share-ready" aria-label="Prepared PDF">
       <span><strong>{preparedFile.name}</strong> · Ready for your device’s share menu.</span>
-      <div className="tinybar"><button className="primary" disabled={exportBlocked} onClick={()=>void sharePdf()}>Open share menu</button>
+      <div className="tinybar"><button className="primary" disabled={exportBlocked} onClick={()=>void openShare()}>Open share menu</button>
       <button disabled={busy} onClick={()=>{setPrepared(null);setStatus("Prepared copy discarded. Your document is unchanged.");}}>Discard share copy</button></div>
     </div>}
     <details className="photo-tools">
