@@ -11,6 +11,10 @@ A free, MIT-licensed PDF workspace for the browser. No sign-in, ads, watermark, 
 
 **Not supported / qualified:** Editing original PDF text streams, digital signatures, encryption, XFA, OCR, PDF/A, secure redaction, lossless compatibility with all PDFs, automatic restoration of an unsaved session, and rendering at print-production accuracy. **Page PNG** downloads the current rendered page at preview resolution. The initial AcroForm lane supports text, single checkboxes, and single-choice dropdowns. Unsupported field types are not editable; some PDF font encodings cannot export new characters. Existing text can be preserved without being editable. No guarantee that third-party viewers preserve all PDF behavior.
 
+## Find a page or position a mark
+- Open **Pages → Find in PDF**, enter a word or phrase, and tap a matching page to jump to it. The scan runs locally on the current PDF text and returns one snippet per matching page. A photo-only scan needs OCR. Search does not create or export a new text layer, and complex reading order can affect phrase matches. A device limit can result in incomplete coverage.
+- With a text, signature, image or drawing tool selected, use **Pan page** by the zoom controls to reposition the page without marking it. Tap **Pan page** again to return to the same tool. Text, image and typed signatures are placed on a tap or click rather than when you first touch the page.
+
 ## Turn field photos into a PDF
 1. Open **Photos to PDF**. Pick Letter or A4, then tap **Choose photos** (multiple) or **Take photo** (camera when the device offers it).
 2. PDFPhi adds one page per image in the order supplied by your picker. It honors supported camera orientation metadata, fits each photo on a portrait or landscape sheet without cropping, and re-encodes the pixels without copying original camera metadata. Add another batch or reorder under **Organize pages**.

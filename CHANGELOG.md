@@ -1,4 +1,7 @@
 # Changelog
+## R0.5 · Find & Place · candidate
+Search embedded PDF text on-device and jump to matching pages. Pan a zoomed page without giving up the active marking tool. No new dependency, OCR or document transfer.
+
 ## R0.4.1 · Preview and Share reliability · candidate
 Keep PDF previews bound to the active edit and page, retire old canvas jobs before rendering again, and keep the desktop share confirmation in place while the document scrolls. Draft storage, privacy controls and the regular PDF download remain unchanged.
 

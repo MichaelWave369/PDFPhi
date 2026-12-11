@@ -64,3 +64,34 @@ test('encrypted fixture refused',async()=>{
   const {readFile}=await import('node:fs/promises');
   await assert.rejects(inspect(await readFile(new URL('./fixtures/encrypted.pdf',import.meta.url))),/password-protected/);
 });
+
+test('PDF text search normalizes phrases, bounds a long page and reports partial coverage',async()=>{
+  const {findText,searchLimits}=await import('../src/search.ts');
+  const make=(str:string,hasEOL=false)=>({str,hasEOL});
+  const pages=[[make('Field',true),make('   WORK order')],[make('x'.repeat(searchLimits.pageChars)+'work order')],[make('work order')]];
+  let cancelled=0;
+  const doc={numPages:pages.length,getPage:async(i:number)=>({
+    streamTextContent:()=>new ReadableStream({start(c){c.enqueue({items:pages[i-1]});},pull(c){if(i!==2)c.close();},cancel(){cancelled++;}}),
+  })} as unknown as import('../src/view.ts').Doc;
+  const result=await findText(doc,'  Work  Order ',new AbortController().signal,()=>{});
+  assert.deepEqual(result.hits.map(hit=>hit.page),[1,3]);
+  assert.equal(result.partial,true);
+  assert.equal(result.scanned,3);
+  assert.equal(cancelled,1);
+});
+
+test('cancelling PDF text search releases the stream and does not start the next page',async()=>{
+  const {findText}=await import('../src/search.ts');
+  const abort=new AbortController();
+  let visited=0,cancelled=0,started!:()=>void;
+  const start=new Promise<void>(r=>{started=r;});
+  const doc={numPages:2,getPage:async()=>{visited++;return {
+    streamTextContent:()=>new ReadableStream({start(){started();},cancel(){cancelled++;}}),
+  };}} as unknown as import('../src/view.ts').Doc;
+  const job=findText(doc,'something',abort.signal,()=>{});
+  await start;
+  abort.abort();
+  await assert.rejects(job,{name:'AbortError'});
+  assert.equal(visited,1);
+  assert.equal(cancelled,1);
+});
