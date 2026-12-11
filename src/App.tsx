@@ -1,3 +1,4 @@
+import FindInPdf from "./FindInPdf";
 import {deleteDraft,readDraft,readDraftSlot,saveDraft} from "./drafts";
 import type {DraftSlot} from "./drafts";
 import {useEffect,useMemo,useRef,useState} from "react";
@@ -75,7 +76,7 @@ export default function App(){
   const pageIndex=Math.min(active,b.pages.length-1), sheet=b.pages[pageIndex];
   const [zoom,setZoom]=useState(1),[fit,setFit]=useState<"width"|"page">("width");
   const [width,setWidth]=useState(330);
-  const [tool,setTool]=useState<Tool>("browse"),[color,setColor]=useState("#174c83"),[size,setSize]=useState(14);
+  const [tool,setTool]=useState<Tool>("browse"),[pan,setPan]=useState(false),[color,setColor]=useState("#174c83"),[size,setSize]=useState(14);
   const [text,setText]=useState(""),[image,setImage]=useState<ImageFile|null>(null),[selected,setSelected]=useState("");
   const [photoPaper,setPhotoPaper]=useState<"Letter"|"A4">("Letter");
   const [paper,setPaper]=useState("Letter"),[customW,setCustomW]=useState(612),[customH,setCustomH]=useState(792);
@@ -87,6 +88,7 @@ export default function App(){
   const [busy,setBusy]=useState(false),[rendering,setRendering]=useState(true),[painted,setPainted]=useState<typeof paint|null>(null);
   const ready=painted===paint?b:null;
   const canvas=useRef<HTMLCanvasElement>(null),stage=useRef<HTMLDivElement>(null),viewport=useRef<View|null>(null);
+  const tap=useRef<{id:number; x:number; y:number; paint:typeof paint}|null>(null);
   const renderTail=useRef<Promise<void>>(Promise.resolve());
   const dragPage=useRef<number|null>(null);
   const stroke=useRef<Point[]>([]), contact=useRef<number|null>(null);
@@ -164,7 +166,8 @@ export default function App(){
       .finally(()=>window.clearTimeout(timeout));
     return ()=>{alive=false;window.clearTimeout(timeout);stopWait();cancel();};
   },[doc,paint]);
-  useEffect(()=>{setSelected("");stroke.current=[];contact.current=null;setDrawing([])},[sheet.id,tool]);
+  useEffect(()=>{setSelected("");setPan(false);},[sheet.id,tool]);
+  useEffect(()=>{tap.current=null;stroke.current=[];contact.current=null;setDrawing([])},[paint,tool,pan]);
 
   function edit(action:(current:Book)=>Book,label:string){
     if(opLock.current)return;
@@ -279,13 +282,14 @@ export default function App(){
     return v.convertToPdfPoint(ux*v.width,uy*v.height) as Point;
   }
   function down(e:PE<HTMLDivElement>){
-    if(tool==="browse"||busy||e.button!==0||contact.current!==null)return;
+    if(tool==="browse"||pan||busy||e.button!==0||!e.isPrimary||contact.current!==null)return;
     const p=coords(e);if(!p)return;
     if(["ink","line","rectangle","ellipse","highlight"].includes(tool)){
       e.preventDefault();contact.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);stroke.current=[p];setDrawing([p]);
-    }else anchor(p,tool);
+    }else tap.current={id:e.pointerId,x:e.clientX,y:e.clientY,paint};
   }
   function move(e:PE){
+    if(tap.current?.id===e.pointerId&&Math.hypot(e.clientX-tap.current.x,e.clientY-tap.current.y)>8)tap.current=null;
     if(contact.current!==e.pointerId)return;
     const p=coords(e);if(!p)return;
     const s=stroke.current;
@@ -294,6 +298,14 @@ export default function App(){
     setDrawing([...s]);
   }
   function end(e:PE,save:boolean){
+    const start=tap.current;
+    if(start?.id===e.pointerId){
+      tap.current=null;
+      if(save&&!pan&&!busy&&start.paint===paint&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<=8){
+        const point=coords(e);if(point)anchor(point,tool);
+      }
+      return;
+    }
     if(contact.current!==e.pointerId)return;contact.current=null;
     const p=save?coords(e):null, s=stroke.current;stroke.current=[];setDrawing([]);
     if(!p||!s.length||!(tool==="ink"||tool==="line"||tool==="rectangle"||tool==="ellipse"||tool==="highlight"))return;
@@ -362,7 +374,7 @@ export default function App(){
   }
   const shown=Array.from({length:Math.min(5,b.pages.length)},(_,i)=>i+Math.max(0,Math.min(b.pages.length-5,pageIndex-2)));
   return <main>
-    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.4.1</p></div></div><span className="privacy"><i/> On-device editing</span></header>
+    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.5</p></div></div><span className="privacy"><i/> On-device editing</span></header>
     <section className="workbar" aria-label="Document actions">
       <button className="primary" disabled={busy} onClick={()=>file.current?.click()}>Open PDF</button>
       <button disabled={busy||!allow} onClick={()=>mergeFile.current?.click()}>Combine PDFs</button>
@@ -402,6 +414,7 @@ export default function App(){
     <div className="docline"><strong>{b.name}</strong>{pendingFields.length>0&&<span role="status">Apply pending form edits before saving.</span>}<a className="mobile-jump" href="#fill-mark">Fill & mark ↓</a><span>{dirty?"Unexported changes":"Local workspace"} · {b.pages.length} {b.pages.length===1?"page":"pages"}</span></div>
     <div className="layout">
       <Chrome title="Pages">
+        <FindInPdf doc={doc} jump={i=>{setActive(i);const box=stage.current;if(box){box.scrollTop=0;box.scrollLeft=0;} document.getElementById("pdf-preview")?.scrollIntoView({block:"nearest"});}}/>
         <div className="paging"><button disabled={pageIndex===0} onClick={()=>setActive(pageIndex-1)} aria-label="Previous page">‹</button><label><span>Go to page</span><select value={pageIndex} onChange={e=>setActive(+e.currentTarget.value)}>{b.pages.map((p,i)=><option key={p.id} value={i}>{i+1} / {b.pages.length}</option>)}</select></label><button disabled={pageIndex===b.pages.length-1} onClick={()=>setActive(pageIndex+1)} aria-label="Next page">›</button></div>
         <div className="thumbs">{shown.map(i=><button key={b.pages[i].id} type="button" draggable={allow&&!busy}
           onDragStart={e=>{dragPage.current=i;e.dataTransfer.setData("text/plain","PDFPhi page");e.dataTransfer.effectAllowed="move";}}
@@ -423,11 +436,11 @@ export default function App(){
           <button disabled={busy}>Create PDF</button></form></details>
       </Chrome>
       <section id="pdf-preview" className="work" aria-label="Document preview">
-        <div className="viewbar"><button onClick={()=>setZoom(z=>Math.max(.5,z-.25))} aria-label="Zoom out">−</button><span>{Math.round(zoom*100)}% of fit</span><button onClick={()=>setZoom(z=>Math.min(3,z+.25))} aria-label="Zoom in">+</button><button aria-pressed={fit==="width"} onClick={()=>{setFit("width");setZoom(1)}}>Fit width</button><button aria-pressed={fit==="page"} onClick={()=>{setFit("page");setZoom(1)}}>Fit page</button><button disabled={busy||ready!==b||!!previewError} onClick={exportImage}>Page PNG</button></div>
+        <div className="viewbar"><button onClick={()=>setZoom(z=>Math.max(.5,z-.25))} aria-label="Zoom out">−</button><span>{Math.round(zoom*100)}% of fit</span><button onClick={()=>setZoom(z=>Math.min(3,z+.25))} aria-label="Zoom in">+</button><button aria-pressed={fit==="width"} onClick={()=>{setFit("width");setZoom(1)}}>Fit width</button><button aria-pressed={fit==="page"} onClick={()=>{setFit("page");setZoom(1)}}>Fit page</button><button disabled={busy||ready!==b||!!previewError} onClick={exportImage}>Page PNG</button>{tool!=="browse"&&<button aria-pressed={pan} onClick={()=>setPan(x=>!x)}>Pan page</button>}</div>
         <div className="stage" ref={stage} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void importFiles(Array.from(e.dataTransfer.files),false);}}>
           {(busy||rendering)&&<div className="progress" role="status">{busy?"Working locally…":"Rendering page…"}</div>}
           {previewError&&<p className="error" role="alert">{previewError} Undo an edit or open a supported PDF.</p>}
-          <div className={`sheet ${tool==="browse"?"":`tool-${tool}`}`} onPointerDown={down} onPointerMove={move} onPointerUp={e=>end(e,true)} onPointerCancel={e=>end(e,false)} onLostPointerCapture={e=>end(e,false)}>
+          <div className={`sheet ${tool==="browse"||pan?"":`tool-${tool}`}`} onPointerDown={down} onPointerMove={move} onPointerUp={e=>end(e,true)} onPointerCancel={e=>end(e,false)} onLostPointerCapture={e=>end(e,false)}>
             <canvas ref={canvas} aria-label={`PDF preview, page ${pageIndex+1}`} className={ready===b?"":"dim"}/>
             {mapped.length>1&&<svg aria-hidden="true" width={viewport.current?.width} height={viewport.current?.height}>{tool==="ellipse"?<ellipse cx={(mapped[0][0]+mapped[1][0])/2} cy={(mapped[0][1]+mapped[1][1])/2} rx={Math.abs(mapped[0][0]-mapped[1][0])/2} ry={Math.abs(mapped[0][1]-mapped[1][1])/2} fill="none" stroke={color}/>:tool==="rectangle"||tool==="highlight"?
               <rect x={Math.min(mapped[0][0],mapped[1][0])} y={Math.min(mapped[0][1],mapped[1][1])} width={Math.abs(mapped[0][0]-mapped[1][0])} height={Math.abs(mapped[0][1]-mapped[1][1])} fill={tool==="highlight"?"#efbe2455":"none"} stroke={color}/>:
@@ -444,7 +457,7 @@ export default function App(){
           <div className="tinybar"><label>Color<input type="color" value={color} onChange={e=>setColor(e.currentTarget.value)}/></label>
           {["text","signature","image"].includes(tool)&&<label>{tool==="image"?"Image size":"Text size"}<input type="number" min="8" max="72" value={size} onChange={e=>setSize(Math.min(72,Math.max(8,+e.currentTarget.value)))}/></label>}</div>
           <p><a className="mobile-jump" href="#pdf-preview">Go to page ↑</a></p>
-          <p>{["text","signature","image"].includes(tool)?"Tap the page to place it.":"Press and drag on the page. Switch to Look to scroll normally."}</p>
+          <p>{["text","signature","image"].includes(tool)?"Tap the page to place it. Use Pan page to scroll without placing a mark.":"Press and drag on the page. Turn on Pan page by the zoom controls to scroll without marking."}</p>
           {["text","signature","image"].includes(tool)&&<button disabled={ready!==b||busy} onClick={()=>{const v=viewport.current;if(v)anchor(v.convertToPdfPoint(v.width*.25,v.height*.61) as Point,tool);}}>Place without pointer</button>}
           {["ink","signature"].includes(tool)&&<small>Visual mark only, not a cryptographic signature.</small>}
         </div>}
