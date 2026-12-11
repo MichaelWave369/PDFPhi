@@ -20,3 +20,4 @@ function task<T>(payload:unknown,signal?:AbortSignal):Promise<T>{
 export const inspectLocal=(bytes:Uint8Array)=>task<Source>({kind:"inspect",bytes});
 export const writeLocal=(book:Book,only?:number,preview=false,signal?:AbortSignal)=>task<Uint8Array>({kind:"write",book,only,preview},signal);
 export const splitLocal=(book:Book)=>task<Uint8Array>({kind:"split",book});
+export const photosLocal=(files:File[],paper:"Letter"|"A4")=>task<Source>({kind:"photos",files,paper});
