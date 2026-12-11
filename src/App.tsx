@@ -308,14 +308,15 @@ export default function App(){
       <button className="primary" disabled={busy} onClick={()=>file.current?.click()}>Open PDF</button>
       <button disabled={busy||!allow} onClick={()=>mergeFile.current?.click()}>Combine PDFs</button>
       <button disabled={busy||!h.past.length||pendingFields.length>0} onClick={()=>undo("undo")}>Undo</button><button disabled={busy||!h.future.length||pendingFields.length>0} onClick={()=>undo("redo")}>Redo</button>
-      <button disabled={exportBlocked} onClick={()=>void sharePdf()}>{preparedFile?"Open share menu":"Share PDF"}</button>
+      <button disabled={exportBlocked||!!preparedFile} onClick={()=>void sharePdf()}>Share PDF</button>
       <button className="download" disabled={exportBlocked} onClick={()=>void exportFile()}>Save PDF</button>
       <input hidden type="file" accept=".pdf,application/pdf" multiple ref={file} onChange={e=>{void importFiles(Array.from(e.currentTarget.files??[]),false);e.currentTarget.value="";}}/>
       <input hidden type="file" accept=".pdf,application/pdf" multiple ref={mergeFile} onChange={e=>{void importFiles(Array.from(e.currentTarget.files??[]),true);e.currentTarget.value="";}}/>
     </section>
     {preparedFile&&<div className="share-ready" aria-label="Prepared PDF">
       <span><strong>{preparedFile.name}</strong> · Ready for your device’s share menu.</span>
-      <button disabled={busy} onClick={()=>{setPrepared(null);setStatus("Prepared copy discarded. Your document is unchanged.");}}>Discard share copy</button>
+      <div className="tinybar"><button className="primary" disabled={exportBlocked} onClick={()=>void sharePdf()}>Open share menu</button>
+      <button disabled={busy} onClick={()=>{setPrepared(null);setStatus("Prepared copy discarded. Your document is unchanged.");}}>Discard share copy</button></div>
     </div>}
     <details className="photo-tools"><summary>Photos to PDF</summary>
       <p>One photo per page. Start from a blank workspace or append to a plain PDF, then use Save PDF. To keep an interactive form intact, save photos as a separate PDF.</p>
