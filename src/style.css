@@ -21,3 +21,8 @@ footer{display:grid;gap:.37rem;margin:0;padding:.75rem clamp(.75rem,2.5vw,2rem);
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;color:#f1f6ef;background:#15221d;--paper:#20352c;--muted:#bfcec3;--rule:#4d6858;--accent:#d7ee7d}.workbar{background:#192a23}.docline,.offline{color:#d3e2d8}button:hover:not(:disabled){background:#294733}button.download:hover:not(:disabled){background:#efefa5}select,input:not([type=checkbox]),textarea,.properties{background:#263f33}.stage{background:#3a5043}}
 .tool-ellipse{touch-action:none;cursor:crosshair}.mobile-jump{display:none}
 @media(max-width:600px){.mobile-jump{display:inline-flex;align-items:center;min-height:44px;color:inherit;text-decoration-thickness:2px}.workbar{position:sticky;top:0;z-index:3}#pdf-preview,#fill-mark{scroll-margin-top:120px}}
+
+.photo-tools{margin:.55rem 0;padding:.55rem .8rem;border:1px solid #b8c7bf;border-radius:.65rem;}
+.photo-tools summary{font-weight:700;min-height:2.25rem;align-content:center;cursor:pointer;}
+.photo-tools p{margin:.35rem 0 .55rem;}
+.photo-tools .tinybar{align-items:end;flex-wrap:wrap;}

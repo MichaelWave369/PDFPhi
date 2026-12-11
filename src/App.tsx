@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import type {PointerEvent as PE, FormEvent, ReactNode} from "react";
 import {blank,canOrganize,changePage,commit,fieldValue,history,limits,markPage,merge,movePage,openBook,travel,uid} from "./core";
 import type {Book,Field,History,Mark,Point,Source} from "./core";
-import {inspectLocal,splitLocal,writeLocal} from "./operations";
+import {inspectLocal,photosLocal,splitLocal,writeLocal} from "./operations";
 import {loadPreview} from "./view";
 import type {Doc,View} from "./view";
 
@@ -75,6 +75,7 @@ export default function App(){
   const [width,setWidth]=useState(330);
   const [tool,setTool]=useState<Tool>("browse"),[color,setColor]=useState("#174c83"),[size,setSize]=useState(14);
   const [text,setText]=useState(""),[image,setImage]=useState<ImageFile|null>(null),[selected,setSelected]=useState("");
+  const [photoPaper,setPhotoPaper]=useState<"Letter"|"A4">("Letter");
   const [paper,setPaper]=useState("Letter"),[customW,setCustomW]=useState(612),[customH,setCustomH]=useState(792);
   const [doc,setDoc]=useState<Doc|null>(null),[drawing,setDrawing]=useState<Point[]>([]);
   const [status,setStatus]=useState("Open a PDF or start on this blank page."),[err,setErr]=useState(""),[previewError,setPreviewError]=useState("");
@@ -86,6 +87,7 @@ export default function App(){
   const [pendingFields,setPendingFields]=useState<string[]>([]);
   const saved=useRef<Book>(b),dirty=saved.current!==b||pendingFields.length>0;
   const file=useRef<HTMLInputElement>(null),mergeFile=useRef<HTMLInputElement>(null),imageFile=useRef<HTMLInputElement>(null);
+  const photos=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
   const mark=sheet.marks.find(m=>m.id===selected);
   const allow=canOrganize(b);
   useEffect(()=>{
@@ -176,6 +178,18 @@ export default function App(){
     }catch(e){setErr(message(e));}
     finally{opLock.current=false;setBusy(false);}
   }
+  async function addPhotos(files:File[]){
+    if(!files.length||opLock.current||!allow)return;
+    opLock.current=true;setBusy(true);setErr("");
+    try{
+      const source=await photosLocal(files,photoPaper);
+      const blankStart=b.sources.length===0&&b.name==="Untitled"&&b.pages.length===1&&!dirty&&!sheet.marks.length;
+      const next=blankStart?openBook(source,"Job photos"):merge(b,[source]);
+      setH(commit(h,next));setActive(blankStart?0:b.pages.length);setTool("browse");
+      setStatus(`${source.pages} photo ${source.pages===1?"page":"pages"} added locally.`);
+    }catch(e){setErr(message(e));}
+    finally{opLock.current=false;setBusy(false);}
+  }
   function mergeIfNeeded(book:Book,rest:Source[]){return rest.length?merge(book,rest):book;}
   function create(e:FormEvent){
     e.preventDefault();if(opLock.current||!confirmReplace())return;
@@ -250,7 +264,7 @@ export default function App(){
   }
   const shown=Array.from({length:Math.min(5,b.pages.length)},(_,i)=>i+Math.max(0,Math.min(b.pages.length-5,pageIndex-2)));
   return <main>
-    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.1</p></div></div><span className="privacy"><i/> On-device editing</span></header>
+    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.2</p></div></div><span className="privacy"><i/> On-device editing</span></header>
     <section className="workbar" aria-label="Document actions">
       <button className="primary" disabled={busy} onClick={()=>file.current?.click()}>Open PDF</button>
       <button disabled={busy||!allow} onClick={()=>mergeFile.current?.click()}>Combine PDFs</button>
@@ -259,6 +273,15 @@ export default function App(){
       <input hidden type="file" accept=".pdf,application/pdf" multiple ref={file} onChange={e=>{void importFiles(Array.from(e.currentTarget.files??[]),false);e.currentTarget.value="";}}/>
       <input hidden type="file" accept=".pdf,application/pdf" multiple ref={mergeFile} onChange={e=>{void importFiles(Array.from(e.currentTarget.files??[]),true);e.currentTarget.value="";}}/>
     </section>
+    <details className="photo-tools"><summary>Photos to PDF</summary>
+      <p>One photo per page. Start from a blank workspace or append to a plain PDF, then use Save PDF. To keep an interactive form intact, save photos as a separate PDF.</p>
+      <div className="tinybar"><label>Photo paper<select value={photoPaper} disabled={busy} onChange={e=>setPhotoPaper(e.currentTarget.value==="A4"?"A4":"Letter")}><option>Letter</option><option>A4</option></select></label>
+        <button disabled={busy||!allow} onClick={()=>photos.current?.click()}>Choose photos</button>
+        <button disabled={busy||!allow} onClick={()=>camera.current?.click()}>Take photo</button></div>
+      <p>JPEG or PNG · Up to 12 at a time. Camera option depends on your device.</p>
+      <input ref={photos} aria-label="Photo files" hidden type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple onChange={e=>{void addPhotos(Array.from(e.currentTarget.files??[]));e.currentTarget.value="";}}/>
+      <input ref={camera} aria-label="Camera photo" hidden type="file" accept="image/jpeg,image/png" capture="environment" onChange={e=>{void addPhotos(Array.from(e.currentTarget.files??[]));e.currentTarget.value="";}}/>
+    </details>
     <div className="docline"><strong>{b.name}</strong>{pendingFields.length>0&&<span role="status">Apply pending form edits before saving.</span>}<a className="mobile-jump" href="#fill-mark">Fill & mark ↓</a><span>{dirty?"Unexported changes":"Local workspace"} · {b.pages.length} {b.pages.length===1?"page":"pages"}</span></div>
     <div className="layout">
       <Chrome title="Pages">
