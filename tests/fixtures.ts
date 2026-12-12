@@ -15,3 +15,29 @@ export async function fixture(kind:"plain"|"structured"|"active"|"rotated"="plai
   if(kind==="rotated"){p.setRotation(degrees(90));p.setCropBox(24,36,560,700);}
   return d.save();
 }
+
+export async function choiceFixture(){
+  const d=await PDFDocument.load(await fixture('structured'));
+  const p=d.getPage(0), form=d.getForm(),font=await d.embedFont(StandardFonts.Helvetica);
+  const radio=form.createRadioGroup('Link result');
+  radio.addOptionToPage('Pass',p,{x:56,y:450,width:20,height:20});
+  radio.addOptionToPage('Fail',p,{x:124,y:450,width:20,height:20});
+  radio.select('Fail');
+  const one=form.createOptionList('Closure');
+  one.addOptions(['Pending','Complete']);one.select('Pending');
+  one.addToPage(p,{x:56,y:365,width:135,height:64});
+  const many=form.createOptionList('Checks performed');
+  many.addOptions(['Fiber','Copper','Power']);many.enableMultiselect();many.select(['Copper']);
+  many.addToPage(p,{x:56,y:285,width:135,height:64});
+  const locked=form.createRadioGroup('Supervisor result');
+  locked.addOptionToPage('Approved',p,{x:56,y:230,width:20,height:20});
+  locked.addOptionToPage('Deferred',p,{x:124,y:230,width:20,height:20});
+  locked.select('Deferred');locked.enableReadOnly();
+  const paired=form.createOptionList('Paired export values');
+  paired.addOptions(['A']);
+  paired.addToPage(p,{x:56,y:150,width:135,height:64});
+  paired.acroField.setOptions([{value:PDFString.of('code_a'),display:PDFString.of('Label A')}]);
+  p.drawText('Network commissioning record',{x:56,y:85,size:12,font});
+  await form.updateFieldAppearances();
+  return d.save();
+}

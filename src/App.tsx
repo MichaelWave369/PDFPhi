@@ -1,10 +1,12 @@
+import {printPage} from "./print-image";
+import type {PrintDpi} from "./print-image";
 import FindInPdf from "./FindInPdf";
 import {deleteDraft,readDraft,readDraftSlot,saveDraft} from "./drafts";
 import type {DraftSlot} from "./drafts";
 import {useEffect,useMemo,useRef,useState} from "react";
 import type {PointerEvent as PE, FormEvent, ReactNode} from "react";
 import {blank,canOrganize,changePage,commit,fieldValue,history,limits,markPage,merge,movePage,openBook,travel,uid} from "./core";
-import type {Book,Field,History,Mark,Point,Source} from "./core";
+import type {Book,Field,FieldValue,History,Mark,Point,Source} from "./core";
 import {inspectLocal,photosLocal,splitLocal,validateDraftLocal,writeLocal} from "./operations";
 import {loadPreview} from "./view";
 import type {Doc,View} from "./view";
@@ -22,12 +24,23 @@ function download(blob:Blob,name:string){
 }
 function Chrome({title,children}:{title:string;children:ReactNode}){return <section className="pane" aria-label={title}><h2>{title}</h2>{children}</section>}
 
-function FieldEditor({f,v,save,draft,locked}:{f:Field;v:string|boolean;save:(v:string|boolean)=>void;draft:(pending:boolean)=>void;locked:boolean}){
+function FieldEditor({f,v,save,draft,locked}:{f:Field;v:FieldValue;save:(v:FieldValue)=>void;draft:(pending:boolean)=>void;locked:boolean}){
   const [local,setLocal]=useState(String(v));
   useEffect(()=>setLocal(String(v)),[v]);
   const disabled=locked||f.readonly||f.kind==="unsupported";
   if(f.kind==="check")return <label className="check"><input type="checkbox" checked={v===true} disabled={disabled} onChange={e=>save(e.currentTarget.checked)}/>{f.name}</label>;
-  if(f.kind==="dropdown")return <label>{f.name}<select aria-label={f.name} disabled={disabled} value={String(v)} onChange={e=>save(e.currentTarget.value)}>{!v&&<option value="" disabled>Choose…</option>}{f.options?.map(o=><option key={o}>{o}</option>)}</select></label>;
+  if(f.kind==="multi-list"){
+    const chosen=Array.isArray(v)?v:[];
+    return <fieldset className="choice-field" disabled={disabled}><legend>{f.name}</legend>
+      {f.options?.map(o=><label className="check" key={o}><input type="checkbox" checked={chosen.includes(o)}
+        onChange={e=>save(e.currentTarget.checked?[...chosen,o]:chosen.filter(x=>x!==o))}/>{o}</label>)}
+    </fieldset>;
+  }
+  if(f.kind==="radio")return <fieldset className="choice-field" disabled={disabled}><legend>{f.name}</legend>
+    {f.options?.map(o=><label className="check" key={o}><input type="radio" name={`pdf-field:${f.name}`} checked={v===o}
+      onChange={()=>save(o)}/>{o}</label>)}
+  </fieldset>;
+  if(f.kind==="dropdown"||f.kind==="list")return <label>{f.name}<select aria-label={f.name} disabled={disabled} value={String(v)} onChange={e=>save(e.currentTarget.value)}>{!v&&<option value="" disabled>Choose…</option>}{f.options?.map(o=><option key={o}>{o}</option>)}</select></label>;
   if(f.kind==="unsupported")return <p>{f.name} · preserved, not editable</p>;
   return <form onSubmit={e=>{e.preventDefault();if(local!==v){save(local);draft(false)}}} className="field"><label>{f.name}<textarea aria-label={f.name} rows={2} value={local} maxLength={f.max??1000} disabled={disabled} onChange={e=>{setLocal(e.currentTarget.value);draft(e.currentTarget.value!==v);}} /></label><button disabled={disabled||local===v}>Apply</button></form>;
 }
@@ -75,6 +88,7 @@ export default function App(){
   const [active,setActive]=useState(0);
   const pageIndex=Math.min(active,b.pages.length-1), sheet=b.pages[pageIndex];
   const [zoom,setZoom]=useState(1),[fit,setFit]=useState<"width"|"page">("width");
+  const [printDpi,setPrintDpi]=useState<PrintDpi>(150);
   const [width,setWidth]=useState(330);
   const [tool,setTool]=useState<Tool>("browse"),[pan,setPan]=useState(false),[color,setColor]=useState("#174c83"),[size,setSize]=useState(14);
   const [text,setText]=useState(""),[image,setImage]=useState<ImageFile|null>(null),[selected,setSelected]=useState("");
@@ -372,9 +386,19 @@ export default function App(){
       else setErr("Could not encode the page image.");
     },"image/png");
   }
+  async function exportPrint(){
+    if(opLock.current||exportBlocked||!doc)return;
+    opLock.current=true;setBusy(true);setErr("");
+    try{
+      const png=await printPage(doc,pageIndex,printDpi);
+      download(png,safeStem(b.name)+`-page-${pageIndex+1}-${printDpi}dpi.png`);
+      setStatus(`${printDpi} DPI page PNG download requested.`);
+    }catch(e){setErr(message(e));}
+    finally{opLock.current=false;setBusy(false);}
+  }
   const shown=Array.from({length:Math.min(5,b.pages.length)},(_,i)=>i+Math.max(0,Math.min(b.pages.length-5,pageIndex-2)));
   return <main>
-    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.5</p></div></div><span className="privacy"><i/> On-device editing</span></header>
+    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.6</p></div></div><span className="privacy"><i/> On-device editing</span></header>
     <section className="workbar" aria-label="Document actions">
       <button className="primary" disabled={busy} onClick={()=>file.current?.click()}>Open PDF</button>
       <button disabled={busy||!allow} onClick={()=>mergeFile.current?.click()}>Combine PDFs</button>
@@ -437,6 +461,13 @@ export default function App(){
       </Chrome>
       <section id="pdf-preview" className="work" aria-label="Document preview">
         <div className="viewbar"><button onClick={()=>setZoom(z=>Math.max(.5,z-.25))} aria-label="Zoom out">−</button><span>{Math.round(zoom*100)}% of fit</span><button onClick={()=>setZoom(z=>Math.min(3,z+.25))} aria-label="Zoom in">+</button><button aria-pressed={fit==="width"} onClick={()=>{setFit("width");setZoom(1)}}>Fit width</button><button aria-pressed={fit==="page"} onClick={()=>{setFit("page");setZoom(1)}}>Fit page</button><button disabled={busy||ready!==b||!!previewError} onClick={exportImage}>Page PNG</button>{tool!=="browse"&&<button aria-pressed={pan} onClick={()=>setPan(x=>!x)}>Pan page</button>}</div>
+        <details className="print-tools"><summary>Print-quality PNG</summary>
+          <p>Export the current page at a fixed resolution, independent of preview zoom.</p>
+          <div className="tinybar"><label>Print resolution <select aria-label="Print resolution" disabled={busy} value={printDpi} onChange={e=>setPrintDpi(e.currentTarget.value==="300"?300:150)}>
+            <option value="150">150 DPI</option><option value="300">300 DPI</option></select></label>
+            <button disabled={exportBlocked||!doc} onClick={()=>void exportPrint()}>Save print PNG</button>
+          </div>
+        </details>
         <div className="stage" ref={stage} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void importFiles(Array.from(e.dataTransfer.files),false);}}>
           {(busy||rendering)&&<div className="progress" role="status">{busy?"Working locally…":"Rendering page…"}</div>}
           {previewError&&<p className="error" role="alert">{previewError} Undo an edit or open a supported PDF.</p>}

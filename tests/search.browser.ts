@@ -57,9 +57,17 @@ test('pan mode preserves the text tool without marking; next tap marks the zoome
   await expect(canvas).not.toHaveClass('dim');
   const delta=await stage.evaluate(e=>{const max=e.scrollWidth-e.clientWidth;e.scrollLeft=Math.min(45,max);return e.scrollLeft;});
   expect(delta).toBeGreaterThan(0);
-  await stage.scrollIntoViewIfNeeded();
-  const target=await stage.boundingBox();if(!target)throw Error('Missing preview');
-  const hit=()=>info.project.name==='phone'?page.touchscreen.tap(target.x+85,target.y+90):page.mouse.click(target.x+85,target.y+90);
+  const hit=async()=>{
+    // Toggling pan can scroll the toolbar into view. Take a new viewport
+    // position for each tap and confirm the point really hits the visible PDF.
+    await stage.scrollIntoViewIfNeeded();
+    const target=await stage.boundingBox();if(!target)throw Error('Missing preview');
+    const x=target.x+85,y=Math.max(0,target.y)+90;
+    const overCanvas=await canvas.evaluate((el,pt)=>document.elementFromPoint(pt.x,pt.y)===el,{x,y});
+    expect(overCanvas).toBe(true);
+    if(info.project.name==='phone')await page.touchscreen.tap(x,y);
+    else await page.mouse.click(x,y);
+  };
   await hit();
   await expect(page.getByText('Page overlays (1)')).toHaveCount(0);
   await pan.click();

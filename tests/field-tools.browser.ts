@@ -1,0 +1,103 @@
+import {test,expect} from '@playwright/test';
+import type {Page} from '@playwright/test';
+import {PDFDocument,rgb} from 'pdf-lib';
+import {execFileSync} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
+import {choiceFixture} from './fixtures';
+
+const button=(p:Page,name:string)=>p.getByRole('button',{name,exact:true});
+const group=(p:Page,name:string)=>p.getByRole('group',{name,exact:true});
+const mark=(p:Page,g:string,name:string)=>group(p,g).getByLabel(name,{exact:true});
+async function load(page:Page,data:Uint8Array){
+  await page.locator('input[type=file]').first().setInputFiles({name:'field.pdf',mimeType:'application/pdf',buffer:Buffer.from(data)});
+  await expect(page.getByText('PDF opened locally.')).toBeVisible();
+  await expect(button(page,'Save PDF')).toBeEnabled();
+}
+test('offline radio/list edits survive draft recovery and preserve an interactive output',async({page,context},info)=>{
+  const foreign:string[]=[];
+  context.on('request',r=>{if(r.method()!=='GET'||!(r.url().startsWith('http://127.0.0.1:4188/PDFPhi/')||r.url().startsWith('blob:')))foreign.push(r.url());});
+  await page.goto('/PDFPhi/');
+  await expect(page.locator('#offline')).toHaveText('Offline app ready on this browser',{timeout:30000});
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  const source=await choiceFixture();
+  await load(page,source);
+  await expect(mark(page,'Supervisor result','Deferred')).toBeDisabled();
+  await expect(page.getByText('Paired export values · preserved, not editable')).toBeVisible();
+  await mark(page,'Link result','Pass').check();
+  await page.getByLabel('Closure',{exact:true}).selectOption('Complete');
+  await mark(page,'Checks performed','Copper').uncheck();
+  await mark(page,'Checks performed','Fiber').check();
+  await mark(page,'Checks performed','Power').check();
+  await button(page,'Undo').click();
+  await expect(mark(page,'Checks performed','Power')).not.toBeChecked();
+  await button(page,'Redo').click();
+  await page.locator('summary').filter({hasText:/^Local draft/}).click();
+  await button(page,'Save local draft').click();
+  await expect(page.getByText('Draft saved on this browser.')).toBeVisible();
+  await page.close();
+  const next=await context.newPage();await next.goto('/PDFPhi/');
+  await next.locator('summary').filter({hasText:/^Local draft/}).click();
+  await button(next,'Resume draft').click();
+  await expect(mark(next,'Link result','Pass')).toBeChecked();
+  await expect(mark(next,'Link result','Fail')).not.toBeChecked();
+  await expect(mark(next,'Checks performed','Fiber')).toBeChecked();
+  await expect(mark(next,'Checks performed','Power')).toBeChecked();
+  await expect(mark(next,'Checks performed','Copper')).not.toBeChecked();
+  await expect(next.getByLabel('Closure',{exact:true})).toHaveValue('Complete');
+  const pending=next.waitForEvent('download');await button(next,'Save PDF').click();
+  const path=info.outputPath('field-edited.pdf');await (await pending).saveAs(path);
+  const exported=await PDFDocument.load(await readFile(path)),form=exported.getForm();
+  expect(form.getRadioGroup('Link result').getSelected()).toBe('Pass');
+  expect(form.getOptionList('Closure').getSelected()).toEqual(['Complete']);
+  expect(form.getOptionList('Checks performed').getSelected()).toEqual(['Fiber','Power']);
+  expect(form.getRadioGroup('Supervisor result').getSelected()).toBe('Deferred');
+  expect(form.getOptionList('Paired export values').acroField.getOptions()[0].value.decodeText()).toBe('code_a');
+  expect(exported.getPageCount()).toBe(2);
+  const plain=execFileSync('pdftotext',[path,'-'],{encoding:'utf8'});
+  expect(plain).toContain('Network commissioning record');
+  expect(plain).toContain('Second page record');
+  // Poppler independently paints the existing radio appearances: sampling
+  // each widget's center determines whether the selected dot really moved.
+  const raster=execFileSync('pdftoppm',['-f','1','-l','1','-r','72',path],{maxBuffer:2*1024*1024});
+  const header=raster.toString('ascii',0,50).match(/^P6\s+(\d+)\s+(\d+)\s+255\n/)!;
+  const w=Number(header[1]),offset=header[0].length;
+  const pixel=(x:number,y:number)=>raster[offset+3*(y*w+x)];
+  expect(pixel(66,331)).toBeLessThan(100);
+  expect(pixel(134,331)).toBeGreaterThan(180);
+  expect(foreign).toEqual([]);
+});
+
+test('fixed print PNG preserves crop and rotation with real pixel density; oversized requests refuse',async({page},info)=>{
+  await page.goto('/PDFPhi/');
+  const pdf=await PDFDocument.create();
+  const p=pdf.addPage([612,792]);
+  const {degrees}=await import('pdf-lib');
+  p.setRotation(degrees(90));p.setCropBox(30,50,540,700);
+  p.drawRectangle({x:200,y:270,width:220,height:260,color:rgb(0,0,0)});
+  pdf.addPage([1600,1600]);
+  await load(page,await pdf.save());
+  await button(page,'Zoom in').click();
+  await page.getByText('Print-quality PNG',{exact:true}).click();
+  await page.getByLabel('Print resolution',{exact:true}).selectOption('300');
+  const pending=page.waitForEvent('download');await button(page,'Save print PNG').click();
+  const download=await pending,path=info.outputPath('print.png');await download.saveAs(path);
+  expect(download.suggestedFilename()).toBe('field-page-1-300dpi.png');
+  const png=await readFile(path);
+  expect([png.readUInt32BE(16),png.readUInt32BE(20)]).toEqual([2917,2250]);
+  expect(png.toString('ascii',37,41)).toBe('pHYs');
+  expect([png.readUInt32BE(41),png.readUInt32BE(45),png[49]]).toEqual([11811,11811,1]);
+  const colors=await page.evaluate(async data=>{
+    const image=await createImageBitmap(new Blob([new Uint8Array(data)],{type:'image/png'}));
+    const test=document.createElement('canvas');test.width=2;test.height=1;
+    const c=test.getContext('2d')!;
+    c.drawImage(image,0,0,1,1,0,0,1,1);
+    c.drawImage(image,Math.floor(image.width/2),Math.floor(image.height/2),1,1,1,0,1,1);
+    const bytes=[...c.getImageData(0,0,2,1).data];image.close();return bytes;
+  },Array.from(png));
+  expect(colors).toEqual([255,255,255,255,0,0,0,255]);
+  await button(page,'Next page').click();
+  await button(page,'Save print PNG').click();
+  await expect(page.getByText(/too large for 300 DPI/)).toBeVisible();
+  await expect(button(page,'Save PDF')).toBeEnabled();
+});
