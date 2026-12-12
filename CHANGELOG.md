@@ -1,4 +1,7 @@
 # Changelog
+## R0.7 · Document Import · candidate
+Convert UTF-8 text, logs, Markdown and DOCX body text to searchable PDFs on-device. Pick Letter or A4, then annotate or export the new PDF. No original file changes, new dependencies or remote resource loads.
+
 ## R0.6 · Field Tools · candidate
 Fill radio groups and single- or multi-select lists without flattening the form. Export the cropped, rotated current page at 150 or 300 DPI, independent of zoom. No accounts, dependencies, network processing or changes to PhiOffice.
 

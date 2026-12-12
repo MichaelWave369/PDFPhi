@@ -1,3 +1,4 @@
+import type { Block, DocumentPaper } from "./document-import";
 import type { Book, Source } from "./core";
 function task<T>(payload:unknown,signal?:AbortSignal):Promise<T>{
   return new Promise((resolve,reject)=>{
@@ -22,3 +23,6 @@ export const writeLocal=(book:Book,only?:number,preview=false,signal?:AbortSigna
 export const splitLocal=(book:Book)=>task<Uint8Array>({kind:"split",book});
 export const photosLocal=(files:File[],paper:"Letter"|"A4")=>task<Source>({kind:"photos",files,paper});
 export const validateDraftLocal=(book:unknown)=>task<Book>({kind:"draft",book});
+export const docxXmlLocal=(bytes:Uint8Array)=>task<string>({kind:"docx",bytes});
+export const documentLocal=(input:{bytes:Uint8Array;format:"text"|"markdown"}|{blocks:Block[]},paper:DocumentPaper)=>
+  task<Source>({kind:"document",input,paper});

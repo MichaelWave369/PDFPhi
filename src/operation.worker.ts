@@ -1,13 +1,20 @@
+import { blocksToPdf, getDocxXml, textBlocks } from "./document-import";
+import type { Block, DocumentPaper } from "./document-import";
 import { validateDraft } from "./draft-validation";
 import { inspect, writePdf, canOrganize, limits } from "./core";
 import type { Book } from "./core";
 import { PDFDocument } from "pdf-lib";
 import { photosToPdf } from "./photos";
 import { zipSync } from "fflate";
-type Task={kind:"draft";book:unknown}|{kind:"photos";files:File[];paper:"Letter"|"A4"}|{kind:"inspect";bytes:Uint8Array}|{kind:"write";book:Book;only?:number;preview?:boolean}|{kind:"split";book:Book};
+type Task={kind:"docx";bytes:Uint8Array}|{kind:"document";paper:DocumentPaper;input:{bytes:Uint8Array;format:"text"|"markdown"}|{blocks:Block[]}}|{kind:"draft";book:unknown}|{kind:"photos";files:File[];paper:"Letter"|"A4"}|{kind:"inspect";bytes:Uint8Array}|{kind:"write";book:Book;only?:number;preview?:boolean}|{kind:"split";book:Book};
 const worker=self as unknown as {onmessage:(e:MessageEvent<Task>)=>void;postMessage:(value:unknown,transfer?:Transferable[])=>void};
 worker.onmessage=async ({data:q})=>{
   try{
+    if(q.kind==="docx"){worker.postMessage({ok:true,result:getDocxXml(q.bytes)});return;}
+    if(q.kind==="document"){
+      const blocks="blocks" in q.input?q.input.blocks:textBlocks(q.input.bytes,q.input.format);
+      worker.postMessage({ok:true,result:await inspect(await blocksToPdf(blocks,q.paper))});return;
+    }
     if(q.kind==="draft"){worker.postMessage({ok:true,result:await validateDraft(q.book)});return;}
     if(q.kind==="inspect"){worker.postMessage({ok:true,result:await inspect(q.bytes)});return;}
     if(q.kind==="photos"){worker.postMessage({ok:true,result:await inspect(await photosToPdf(q.files,q.paper))});return;}

@@ -120,3 +120,32 @@ test('radio and list values round-trip without flattening; unknown, read-only an
   assert.deepEqual((await PDFDocument.load(await writePdf(fieldValue(b,'Checks performed',[])))).getForm().getOptionList('Checks performed').getSelected(),[]);
   assert.equal((await PDFDocument.load(original)).getForm().getRadioGroup('Link result').getSelected(),'Fail');
 });
+
+test('text and Markdown paginate with headings, bullets and inert source text',async()=>{
+  const {blocksToPdf,importKind,textBlocks}=await import('../src/document-import.ts');
+  assert.equal(importKind('router.LOG'),'text');
+  assert.equal(importKind('Readme.markdown'),'markdown');
+  assert.throws(()=>importKind('legacy.doc'),/not supported/);
+  const encode=new TextEncoder();
+  const md=textBlocks(encode.encode('# Notes\r\n- Verify link\r\n```sh\r\n# literal\r\n```\r\n<img src="https://example.invalid/">'),'markdown');
+  assert.deepEqual(md.map(x=>[x.kind,x.text]),[['heading','Notes'],['body','• Verify link'],['code','# literal'],['body','<img src="https://example.invalid/">']]);
+  const doc=await PDFDocument.load(await blocksToPdf(textBlocks(encode.encode('Shift notes\n'+Array.from({length:127},(_,i)=>'Recorded visit '+(i+1)).join('\n')),'text'),'A4'));
+  assert.ok(doc.getPageCount()>=3);
+  assert.deepEqual(doc.getPage(0).getSize(),{width:595.28,height:841.89});
+  assert.throws(()=>textBlocks(new Uint8Array([0xff,0xfe]),'text'),/UTF-8/);
+  await assert.rejects(blocksToPdf([{kind:'body',text:'Unsupported glyph 🛠'}],'Letter'),/cannot represent/);
+  await assert.rejects(blocksToPdf([{kind:'body',text:'x'.repeat(241000)}],'Letter'),/limit/);
+});
+test('DOCX archive checks compression, exact entry bytes, text budget, corruption and unsupported declarations',async()=>{
+  const {getDocxXml,documentLimits}=await import('../src/document-import.ts');
+  const {docxXml,wordPackage}=await import('./document-fixtures.ts');
+  assert.equal(getDocxXml(wordPackage()),docxXml);
+  assert.equal(getDocxXml(wordPackage(docxXml,{stored:true})),docxXml);
+  assert.throws(()=>getDocxXml(wordPackage(docxXml,{macro:true})),/Macro-enabled/);
+  assert.throws(()=>getDocxXml(wordPackage('<!DOCTYPE w:document>'+docxXml)),/declarations/);
+  assert.throws(()=>getDocxXml(wordPackage('<?xml-stylesheet href="remote"?>'+docxXml)),/instructions/);
+  assert.throws(()=>getDocxXml(wordPackage('x'.repeat(documentLimits.xml+1))),/expanded XML limit/);
+  const b=wordPackage(docxXml,{stored:true}),text=new TextDecoder().decode(b),i=text.indexOf('Field visit notes');
+  assert.ok(i>=0);b[i]^=1;assert.throws(()=>getDocxXml(b),/Invalid or unsupported/);
+  assert.throws(()=>getDocxXml(wordPackage().subarray(0,-17)),/Invalid or unsupported/);
+});
