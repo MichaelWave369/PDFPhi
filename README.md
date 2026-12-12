@@ -19,6 +19,15 @@ A free, MIT-licensed PDF workspace for the browser. No sign-in, ads, watermark, 
 - Under **Fill & mark**, select one radio option, choose an item from a single-select list, or tick the applicable options in a multi-select list. This edits existing form fields, not their definitions. The PDF remains interactive. PDFPhi does not create forms or edit dynamic XFA.
 - Under the preview controls, open **Print-quality PNG**, choose **150 DPI** or **300 DPI**, then tap **Save print PNG**. The PNG includes nominal pixel density and uses the current page’s crop and rotation, not the preview zoom. It is a raster copy, not a print-production or color proof. Large pages may require the lower setting (4,500 pixels per edge and 12 megapixels). **Page PNG** still saves the lightweight preview.
 
+## Turn text or Word files into PDFs
+Open **Text & Word to PDF**, choose Letter or A4, and select one local file. The generated PDF opens in the workspace; mark it up or choose **Save PDF**. It does not overwrite the original.
+
+- **TXT / LOG**: UTF-8 text, wrapping and pagination.
+- **MD / MARKDOWN**: headings, simple bullets, fenced code, wrapping and pagination. Other markup is treated as text. No external images or links are fetched.
+- **DOCX**: text-first conversion of body paragraphs, common headings, list items and simple table rows from [WordprocessingML](https://learn.microsoft.com/en-us/office/open-xml/word/structure-of-a-wordprocessingml-document). Word pagination, layout, embedded media, headers/footers, comments and exact list numbering are not reproduced. Link labels are text only. No legacy DOC, DOCM, encrypted packages, or custom main-document paths.
+
+Processing is on-device. Limits: 512 KiB text input, 8 MiB DOCX input, 1 MiB expanded DOCX body XML, 240,000 characters, 6,000 text blocks and up to 100 generated pages. The built-in PDF fonts support a limited character set. Unsupported characters stop conversion rather than being silently replaced. Use a local Word editor or print-to-PDF when exact Word formatting or unsupported scripts are essential.
+
 ## Turn field photos into a PDF
 1. Open **Photos to PDF**. Pick Letter or A4, then tap **Choose photos** (multiple) or **Take photo** (camera when the device offers it).
 2. PDFPhi adds one page per image in the order supplied by your picker. It honors supported camera orientation metadata, fits each photo on a portrait or landscape sheet without cropping, and re-encodes the pixels without copying original camera metadata. Add another batch or reorder under **Organize pages**.

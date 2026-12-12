@@ -1,3 +1,5 @@
+import {docxBlocks} from "./docx-text";
+import {documentLimits,importKind} from "./document-import";
 import {printPage} from "./print-image";
 import type {PrintDpi} from "./print-image";
 import FindInPdf from "./FindInPdf";
@@ -7,7 +9,7 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import type {PointerEvent as PE, FormEvent, ReactNode} from "react";
 import {blank,canOrganize,changePage,commit,fieldValue,history,limits,markPage,merge,movePage,openBook,travel,uid} from "./core";
 import type {Book,Field,FieldValue,History,Mark,Point,Source} from "./core";
-import {inspectLocal,photosLocal,splitLocal,validateDraftLocal,writeLocal} from "./operations";
+import {documentLocal,docxXmlLocal,inspectLocal,photosLocal,splitLocal,validateDraftLocal,writeLocal} from "./operations";
 import {loadPreview} from "./view";
 import type {Doc,View} from "./view";
 
@@ -92,6 +94,7 @@ export default function App(){
   const [width,setWidth]=useState(330);
   const [tool,setTool]=useState<Tool>("browse"),[pan,setPan]=useState(false),[color,setColor]=useState("#174c83"),[size,setSize]=useState(14);
   const [text,setText]=useState(""),[image,setImage]=useState<ImageFile|null>(null),[selected,setSelected]=useState("");
+  const [documentPaper,setDocumentPaper]=useState<"Letter"|"A4">("Letter");
   const [photoPaper,setPhotoPaper]=useState<"Letter"|"A4">("Letter");
   const [paper,setPaper]=useState("Letter"),[customW,setCustomW]=useState(612),[customH,setCustomH]=useState(792);
   const [loaded,setLoaded]=useState<{book:Book;doc:Doc}|null>(null),[drawing,setDrawing]=useState<Point[]>([]);
@@ -118,6 +121,7 @@ export default function App(){
   useEffect(()=>setPrepared(null),[b,pendingFields.length]);
   const saved=useRef<Book>(b),dirty=saved.current!==b||pendingFields.length>0;
   const file=useRef<HTMLInputElement>(null),mergeFile=useRef<HTMLInputElement>(null),imageFile=useRef<HTMLInputElement>(null);
+  const sourceDocument=useRef<HTMLInputElement>(null);
   const photos=useRef<HTMLInputElement>(null),camera=useRef<HTMLInputElement>(null);
   const mark=sheet.marks.find(m=>m.id===selected);
   const allow=canOrganize(b);
@@ -235,7 +239,7 @@ export default function App(){
       catch{setDraftReady(false);}
     }finally{opLock.current=false;setBusy(false);}
   }
-  function replace(next:Book){setH(history(next));setPendingFields([]);saved.current=next;setActive(0);setSelected("");setZoom(1);}
+  function replace(next:Book,alreadySaved=true){setH(history(next));setPendingFields([]);if(alreadySaved)saved.current=next;setActive(0);setSelected("");setZoom(1);}
   async function inspectFile(f:File):Promise<Source>{
     if(!f.size||f.size>limits.file)throw Error("Choose a PDF under 32 MiB.");
     return inspectLocal(new Uint8Array(await f.arrayBuffer()));
@@ -252,6 +256,20 @@ export default function App(){
         setH(commit(h,next));
       }else replace(mergeIfNeeded(openBook(sources[0],safeStem(files[0].name)),sources.slice(1)));
       setStatus(append||files.length>1?"PDF pages combined.":"PDF opened locally.");setTool("browse");
+    }catch(e){setErr(message(e));}
+    finally{opLock.current=false;setBusy(false);}
+  }
+  async function openSourceDocument(input:File){
+    if(opLock.current||!confirmReplace())return;
+    opLock.current=true;setBusy(true);setErr("");
+    try{
+      const format=importKind(input.name);
+      const cap=format==="docx"?documentLimits.docxFile:documentLimits.textFile;
+      if(!input.size||input.size>cap)throw Error(format==="docx"?"Choose a DOCX under 8 MiB.":"Choose a text file under 512 KiB.");
+      const bytes=new Uint8Array(await input.arrayBuffer());
+      const source=await documentLocal(format==="docx"?{blocks:docxBlocks(await docxXmlLocal(bytes))}:{bytes,format},documentPaper);
+      replace(openBook(source,safeStem(input.name.replace(/\.[^.]+$/,""))),false);setTool("browse");
+      setStatus("Document converted locally. Review the PDF and save a copy.");
     }catch(e){setErr(message(e));}
     finally{opLock.current=false;setBusy(false);}
   }
@@ -398,7 +416,7 @@ export default function App(){
   }
   const shown=Array.from({length:Math.min(5,b.pages.length)},(_,i)=>i+Math.max(0,Math.min(b.pages.length-5,pageIndex-2)));
   return <main>
-    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.6</p></div></div><span className="privacy"><i/> On-device editing</span></header>
+    <header className="mast"><div className="brand"><span className="logo" aria-hidden="true">Φ</span><div><h1>PDFPhi</h1><p>Field document studio · R0.7</p></div></div><span className="privacy"><i/> On-device editing</span></header>
     <section className="workbar" aria-label="Document actions">
       <button className="primary" disabled={busy} onClick={()=>file.current?.click()}>Open PDF</button>
       <button disabled={busy||!allow} onClick={()=>mergeFile.current?.click()}>Combine PDFs</button>
@@ -425,6 +443,14 @@ export default function App(){
         <button disabled={busy} onClick={()=>void draftAction("check")}>Check drafts</button>
       </div>
       {draftNote&&<p role="status">{draftNote}</p>}
+    </details>
+    <details className="photo-tools"><summary>Text &amp; Word to PDF</summary>
+      <p>Convert TXT, LOG, Markdown or DOCX text into a new PDF. Your source file is not changed.</p>
+      <p>DOCX is a text-first conversion, not a Word layout replica. Images, headers, fonts and page design aren’t carried over.</p>
+      <div className="tinybar"><label>Document paper <select aria-label="Document paper" disabled={busy} value={documentPaper} onChange={e=>setDocumentPaper(e.currentTarget.value==="A4"?"A4":"Letter")}><option>Letter</option><option>A4</option></select></label>
+        <button disabled={busy} onClick={()=>sourceDocument.current?.click()}>Choose document</button></div>
+      <input ref={sourceDocument} aria-label="Text or Word document" hidden type="file" accept=".txt,.log,.md,.markdown,.docx,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        onChange={e=>{const input=e.currentTarget.files?.[0];e.currentTarget.value="";if(input)void openSourceDocument(input);}}/>
     </details>
     <details className="photo-tools"><summary>Photos to PDF</summary>
       <p>One photo per page. Start from a blank workspace or append to a plain PDF, then use Save PDF. To keep an interactive form intact, save photos as a separate PDF.</p>
