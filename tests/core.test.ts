@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PDFDocument} from 'pdf-lib';
 import {blank,canOrganize,changePage,commit,fieldValue,history,inspect,markPage,merge,openBook,travel,uid,writePdf} from '../src/core.ts';
 import type {Mark} from '../src/core.ts';
-import {fixture} from './fixtures.ts';
+import {choiceFixture,fixture} from './fixtures.ts';
 
 test('create and reopen chosen geometry',async()=>{
   const d=await PDFDocument.load(await writePdf(blank([320,640])));
@@ -94,4 +94,29 @@ test('cancelling PDF text search releases the stream and does not start the next
   await assert.rejects(job,{name:'AbortError'});
   assert.equal(visited,1);
   assert.equal(cancelled,1);
+});
+
+test('radio and list values round-trip without flattening; unknown, read-only and paired values are refused',async()=>{
+  const original=await choiceFixture(), src=await inspect(original);
+  let b=openBook(src,'Field choice test');
+  assert.equal(src.fields.find(f=>f.name==='Paired export values')?.kind,'unsupported');
+  assert.throws(()=>fieldValue(b,'Supervisor result','Approved'),/not editable/);
+  assert.throws(()=>fieldValue(b,'Paired export values','Label A'),/not editable/);
+  assert.throws(()=>fieldValue(b,'Link result','Unknown'),/invalid/);
+  assert.throws(()=>fieldValue(b,'Closure',['Complete']),/invalid/);
+  assert.throws(()=>fieldValue(b,'Checks performed',['Power','Power']),/invalid/);
+  assert.throws(()=>fieldValue(b,'Checks performed',['missing']),/invalid/);
+  b=fieldValue(fieldValue(fieldValue(b,'Link result','Pass'),'Closure','Complete'),'Checks performed',['Power','Fiber']);
+  const pdf=await PDFDocument.load(await writePdf(b));
+  const form=pdf.getForm();
+  assert.equal(form.getRadioGroup('Link result').getSelected(),'Pass');
+  assert.deepEqual(form.getOptionList('Closure').getSelected(),['Complete']);
+  assert.equal(form.getOptionList('Closure').isMultiselect(),false);
+  assert.deepEqual(form.getOptionList('Checks performed').getSelected(),['Fiber','Power']);
+  assert.equal(form.getOptionList('Checks performed').isMultiselect(),true);
+  assert.equal(form.getRadioGroup('Supervisor result').getSelected(),'Deferred');
+  assert.equal(form.getRadioGroup('Supervisor result').isReadOnly(),true);
+  assert.equal(pdf.getPageCount(),2);
+  assert.deepEqual((await PDFDocument.load(await writePdf(fieldValue(b,'Checks performed',[])))).getForm().getOptionList('Checks performed').getSelected(),[]);
+  assert.equal((await PDFDocument.load(original)).getForm().getRadioGroup('Link result').getSelected(),'Fail');
 });

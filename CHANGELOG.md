@@ -1,4 +1,7 @@
 # Changelog
+## R0.6 · Field Tools · candidate
+Fill radio groups and single- or multi-select lists without flattening the form. Export the cropped, rotated current page at 150 or 300 DPI, independent of zoom. No accounts, dependencies, network processing or changes to PhiOffice.
+
 ## R0.5 · Find & Place · candidate
 Search embedded PDF text on-device and jump to matching pages. Pan a zoomed page without giving up the active marking tool. No new dependency, OCR or document transfer.
 

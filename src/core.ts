@@ -1,4 +1,4 @@
-import { PDFDocument, PDFTextField, PDFCheckBox, PDFDropdown, PDFSignature, PDFArray, PDFDict, PDFName, degrees, rgb, StandardFonts } from "pdf-lib";
+import { PDFDocument, PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList, PDFSignature, PDFArray, PDFDict, PDFName, degrees, rgb, StandardFonts } from "pdf-lib";
 export const limits = { file: 32 * 1024 * 1024, total: 64 * 1024 * 1024, pages: 150, marks: 200, points: 512, image: 5 * 1024 * 1024, history: 30 } as const;
 export type Point = [number, number];
 export type Mark = {id: string; color: string} & (
@@ -6,10 +6,11 @@ export type Mark = {id: string; color: string} & (
   {kind:"ink"|"line"|"rectangle"|"ellipse"|"highlight"; points:Point[]} |
   {kind:"image"; bytes:Uint8Array; mime:"image/png"|"image/jpeg"; at:Point; width:number; angle:number}
 );
-export type Field = {name:string; kind:"text"|"check"|"dropdown"|"unsupported"; value:string|boolean; options?:string[]; readonly:boolean; max?:number};
+export type FieldValue=string|boolean|string[];
+export type Field = {name:string; kind:"text"|"check"|"dropdown"|"radio"|"list"|"multi-list"|"unsupported"; value:FieldValue; options?:string[]; readonly:boolean; max?:number};
 export type Sheet = {id:string; source?:string; index?:number; size?:Point; turn:number; marks:Mark[]};
 export type Source = {id:string; bytes:Uint8Array; fields:Field[]; complex:boolean; pages:number};
-export type Book = {name:string; pages:Sheet[]; sources:Source[]; values:Record<string,string|boolean>};
+export type Book = {name:string; pages:Sheet[]; sources:Source[]; values:Record<string,FieldValue>};
 export type History = {past:Book[]; now:Book; future:Book[]};
 export const history = (book:Book):History => ({past:[], now:book, future:[]});
 export function commit(h:History, next:Book):History {
@@ -31,6 +32,16 @@ export const blank=(size:Point=[612,792]):Book=>({name:"Untitled",pages:[newShee
 export function newSheet(size:Point):Sheet{
   if(size.some(x=>!Number.isFinite(x)||x<72||x>2880))throw Error("Use dimensions from 72 to 2,880 PDF points.");
   return {id:uid(),size,turn:0,marks:[]};
+}
+
+function safeOptions(options:string[]){
+  return options.length>0&&options.length<=100&&options.every(x=>x.length>0&&x.length<=120)
+    &&new Set(options).size===options.length;
+}
+function supportedChoice(f:PDFDropdown|PDFOptionList, options:string[]){
+  // pdf-lib's high-level selection writes display strings. Do not edit paired
+  // display/export values that would be silently substituted by that path.
+  return safeOptions(options)&&f.acroField.getOptions().every(({value,display})=>!display||display.decodeText()===value.decodeText());
 }
 
 export async function inspect(data:Uint8Array):Promise<Source> {
@@ -55,7 +66,17 @@ export async function inspect(data:Uint8Array):Promise<Source> {
     const base={name:f.getName(),readonly:f.isReadOnly()};
     if(f instanceof PDFTextField)return {...base,kind:"text",value:f.getText()??"",max:f.getMaxLength()};
     if(f instanceof PDFCheckBox)return {...base,kind:"check",value:f.isChecked()};
-    if(f instanceof PDFDropdown&&!f.isMultiselect())return {...base,kind:"dropdown",value:f.getSelected()[0]??"",options:f.getOptions()};
+    if(f instanceof PDFRadioGroup){
+      const options=f.getOptions(),value=f.getSelected()??"";
+      if(safeOptions(options)&&(!value||options.includes(value)))return {...base,kind:"radio",options,value};
+    }
+    if(f instanceof PDFDropdown||f instanceof PDFOptionList){
+      const options=f.getOptions(),selected=f.getSelected(),multi=f.isMultiselect();
+      if(supportedChoice(f,options)&&selected.every(x=>options.includes(x))&&(multi||selected.length<2)){
+        if(f instanceof PDFDropdown&&!multi)return {...base,kind:"dropdown",value:selected[0]??"",options};
+        if(f instanceof PDFOptionList)return {...base,kind:multi?"multi-list":"list",value:multi?selected:(selected[0]??""),options};
+      }
+    }
     return {...base,kind:"unsupported",value:""};
   }):[];
   if(fields.length>250)throw Error("This form exceeds the 250-field device guard.");
@@ -98,12 +119,18 @@ export function markPage(b:Book,id:string,marks:Mark[]):Book{
   if(total>limits.marks||[...images].reduce((n,x)=>n+x.byteLength,0)>limits.total)throw Error("The overlay or image memory guard was reached.");
   return {...b,pages:b.pages.map(p=>p.id===id?{...p,marks}:p)};
 }
-export function fieldValue(b:Book,name:string,value:string|boolean):Book{
+export function fieldValue(b:Book,name:string,value:unknown):Book{
   const f=b.sources[0]?.fields.find(x=>x.name===name);
   if(!f||f.readonly||f.kind==="unsupported")throw Error("This field is not editable.");
-  if(f.kind==="check"?typeof value!=="boolean":typeof value!=="string")throw Error("Wrong field value.");
-  if(typeof value==="string"&&(value.length>(f.max??1000)||(f.kind==="dropdown"&&!f.options?.includes(value))))throw Error("Field value is invalid.");
-  return {...b,values:{...b.values,[name]:value}};
+  let next:FieldValue;
+  if(f.kind==="check"&&typeof value==="boolean")next=value;
+  else if(f.kind==="text"&&typeof value==="string"&&value.length<=(f.max??1000))next=value;
+  else if((f.kind==="dropdown"||f.kind==="list"||f.kind==="radio")&&typeof value==="string"&&f.options?.includes(value))next=value;
+  else if(f.kind==="multi-list"&&Array.isArray(value)&&f.options&&value.length<=f.options.length
+    &&new Set(value).size===value.length&&value.every(x=>typeof x==="string"&&f.options!.includes(x))){
+    next=f.options.filter(x=>value.includes(x));
+  }else throw Error("Field value is invalid.");
+  return {...b,values:{...b.values,[name]:next}};
 }
 const ink=(hex:string)=>rgb(...[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255) as [number,number,number]);
 export async function writePdf(b:Book,only?:number,preview=false):Promise<Uint8Array>{
@@ -148,14 +175,17 @@ export async function writePdf(b:Book,only?:number,preview=false):Promise<Uint8A
     if(!retain)throw Error("Cannot move form fields to another PDF.");
     const form=doc.getForm();
     try{
-      for(const [name,value] of Object.entries(b.values)){
-        const f=form.getField(name);
-        if(f instanceof PDFTextField&&typeof value==="string")f.setText(value);
-        else if(f instanceof PDFCheckBox&&typeof value==="boolean")value?f.check():f.uncheck();
-        else if(f instanceof PDFDropdown&&typeof value==="string")f.select(value);
-        else throw Error("Unsupported field.");
+      for(const [name,raw] of Object.entries(b.values)){
+        const value=fieldValue(b,name,raw).values[name], f=form.getField(name);
+        if(f instanceof PDFTextField&&typeof value==="string"){f.setText(value);f.defaultUpdateAppearances(form.getDefaultFont());}
+        else if(f instanceof PDFCheckBox&&typeof value==="boolean"){value?f.check():f.uncheck();f.defaultUpdateAppearances();}
+        else if(f instanceof PDFRadioGroup&&typeof value==="string"){f.select(value);}
+        else if((f instanceof PDFDropdown||f instanceof PDFOptionList)&&
+          (typeof value==="string"||(f instanceof PDFOptionList&&f.isMultiselect()&&Array.isArray(value)))){
+          if(Array.isArray(value)&&!value.length)f.clear();else f.select(value);
+          f.defaultUpdateAppearances(form.getDefaultFont());
+        }else throw Error("Unsupported field.");
       }
-      form.updateFieldAppearances();
     }catch{throw Error("A field could not be exported with its current value or font. Check special characters.");}
   }
   const output=await doc.save({updateFieldAppearances:false,addDefaultPage:false,objectsPerTick:preview?100:30});
