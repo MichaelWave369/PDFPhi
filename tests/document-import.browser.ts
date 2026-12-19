@@ -64,3 +64,42 @@ test('DOCX body imports as editable PDF workspace; invalid files do not replace 
   expect(text).not.toContain('private-reference');
   expect(foreign).toEqual([]);
 });
+
+test('cold offline reopening supports DOCX import, annotation and searchable export', async ({ page, context }, info) => {
+  const unexpected: string[] = [];
+  context.on('request', request => {
+    const url = new URL(request.url());
+    const appRead = request.method() === 'GET' && url.origin === 'http://127.0.0.1:4188'
+      && url.pathname.startsWith('/PDFPhi/');
+    if (!appRead && url.protocol !== 'blob:') unexpected.push(request.url());
+  });
+  await page.goto('/PDFPhi/');
+  await expect(page.locator('#offline')).toHaveText('Offline app ready on this browser', { timeout: 30000 });
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+
+  // An uncached loopback control is reachable before the offline boundary.
+  const probe = '/PDFPhi/p02-network-control';
+  const checkNetwork = (p: Page) => p.evaluate(url =>
+    fetch(url, { cache: 'no-store' }).then(response => response.status, () => 'unreachable'), probe);
+  expect(await checkNetwork(page)).toBe(404);
+  await page.close();
+  // A fresh page in the same context, not a browser or OS restart.
+  const reopened = await context.newPage();
+  await context.setOffline(true);
+  await reopened.goto('/PDFPhi/');
+  expect(await checkNetwork(reopened)).toBe('unreachable');
+  await reopened.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+  await reopened.getByText('Text & Word to PDF', { exact: true }).click();
+  await load(reopened, 'offline-field-notes.docx', wordPackage());
+  await reopened.getByRole('button', { name: 'Text', exact: true }).click();
+  const annotation = 'Offline handoff verified';
+  await reopened.getByLabel('Overlay text').fill(annotation);
+  await reopened.getByRole('button', { name: 'Place without pointer', exact: true }).click();
+  const pdf = info.outputPath('offline-field-notes.pdf');
+  await exportPath(reopened, pdf);
+  const text = extracted(pdf);
+  for (const expected of ['Field visit notes', 'Device & uplink verified.', 'Port 1 | Active', annotation]) {
+    expect(text).toContain(expected);
+  }
+  expect(unexpected).toEqual([]);
+});
